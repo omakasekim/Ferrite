@@ -10,7 +10,7 @@ val versionCodeProp = providers.gradleProperty("ferrite.versionCode").get().toIn
 
 android {
     namespace = "dev.omakasekim.ferrite.app"
-    compileSdk { version = release(37) }
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "dev.omakasekim.ferrite"

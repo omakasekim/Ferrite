@@ -11,7 +11,7 @@ plugins {
 kotlin {
     androidLibrary {
         namespace = "dev.omakasekim.ferrite.shared"
-        compileSdk { version = release(37) }
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 26
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         androidResources { enable = true }

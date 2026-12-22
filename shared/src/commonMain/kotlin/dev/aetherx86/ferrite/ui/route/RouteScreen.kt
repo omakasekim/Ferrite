@@ -39,8 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.omakasekim.ferrite.LocalServices
 import dev.omakasekim.ferrite.audio.BoardSound
-import dev.omakasekim.ferrite.core.epochOfKst
 import dev.omakasekim.ferrite.core.kstOf
+import dev.omakasekim.ferrite.core.nextKstAt
 import dev.omakasekim.ferrite.core.nowMillis
 import dev.omakasekim.ferrite.core.two
 import dev.omakasekim.ferrite.data.Line
@@ -114,11 +114,11 @@ private enum class DepartPreset(val label: String, val hour: Int?, val minute: I
     LATE_NIGHT("심야 01:00", 1, 0),
     ;
 
+    /** When the trip starts: now, or the next time the clock shows this preset (tomorrow once it has passed today). */
     fun resolveMs(): Long {
         val now = nowMillis()
         val h = hour ?: return now
-        val kst = kstOf(now)
-        return epochOfKst(kst.year, kst.month, kst.day, h, minute, 0)
+        return nextKstAt(now, h, minute)
     }
 }
 
@@ -135,11 +135,14 @@ private fun RailPlanner(initialFrom: Station?, initialTo: Station?, onBoard: (St
     val planner = remember(network) { RoutePlanner(network) }
     val pace = services.settings.transferPace
     // Waits depend on how often each line runs at the hour you travel, so users can also preview rush or late hours.
+    val departAtMs = remember(from, to, pace, departPreset) { departPreset.resolveMs() }
     val options = remember(from, to, pace, departPreset) {
         val a = from
         val b = to
-        if (a == null || b == null) emptyList() else planner.journeys(a, b, RouteOptions(departAtMs = departPreset.resolveMs(), pace = pace))
+        if (a == null || b == null) emptyList() else planner.journeys(a, b, RouteOptions(departAtMs = departAtMs, pace = pace))
     }
+    // A preset trip leaves at its own time, so its arrival is counted from then; a trip leaving now from the clock.
+    val presetDepartMs = if (departPreset == DepartPreset.NOW) null else departAtMs
     var choice by remember(options) { mutableStateOf(0) }
     var tracking by remember(options) { mutableStateOf<Long?>(null) }
 
@@ -207,7 +210,7 @@ private fun RailPlanner(initialFrom: Station?, initialTo: Station?, onBoard: (St
         val trip = options[choice.coerceIn(0, options.lastIndex)].trip
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.weight(1f)) {
-            item { TripSummary(trip) }
+            item { TripSummary(trip, presetDepartMs) }
             if (trip.outsideServiceHours) {
                 item {
                     Spacer(Modifier.height(8.dp))
@@ -219,7 +222,7 @@ private fun RailPlanner(initialFrom: Station?, initialTo: Station?, onBoard: (St
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PrimaryButton(if (tracking == null) "하차 알림" else "알림 끄기", { tracking = if (tracking == null) nowMillis() else null }, Modifier.weight(1.3f), Icon.BELL)
                     GhostButton("지도", { onShowOnMap(trip) }, Modifier.weight(0.8f), Icon.MAP)
-                    GhostButton("공유", { host.share(shareText(trip)) }, Modifier.weight(0.8f), Icon.SHARE)
+                    GhostButton("공유", { host.share(shareText(trip, presetDepartMs)) }, Modifier.weight(0.8f), Icon.SHARE)
                 }
             }
             tracking?.let { started ->
@@ -248,8 +251,8 @@ private fun formatDuration(seconds: Int): String {
     return if (minutes < 60) "${minutes.coerceAtLeast(1)}분" else "${minutes / 60}시간 ${minutes % 60}분"
 }
 
-private fun shareText(trip: Trip): String {
-    val arrive = kstOf(nowMillis() + trip.seconds * 1000L)
+private fun shareText(trip: Trip, departAtMs: Long?): String {
+    val arrive = kstOf((departAtMs ?: nowMillis()) + trip.seconds * 1000L)
     val path = trip.legs.joinToString(" > ") { "${it.line.name} ${it.from.name}-${it.to.name}" }
     return "${trip.legs.first().from.name}역에서 ${trip.legs.last().to.name}역까지 ${formatDuration(trip.seconds)}, ${two(arrive.hour)}:${two(arrive.minute)} 도착 예상\n$path"
 }
@@ -271,8 +274,8 @@ private fun EndpointRow(label: String, station: Station?, active: Boolean, onCli
 }
 
 @Composable
-private fun TripSummary(trip: Trip) {
-    val arrive = kstOf(nowMillis() + trip.seconds * 1000L)
+private fun TripSummary(trip: Trip, departAtMs: Long?) {
+    val arrive = kstOf((departAtMs ?: nowMillis()) + trip.seconds * 1000L)
     Panel {
         Row(verticalAlignment = Alignment.Bottom) {
             val minutes = (trip.seconds + 30) / 60

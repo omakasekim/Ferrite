@@ -8,6 +8,8 @@ import dev.omakasekim.ferrite.core.distanceMeters
 import dev.omakasekim.ferrite.core.epochOfKst
 import dev.omakasekim.ferrite.core.initialOf
 import dev.omakasekim.ferrite.core.kstOf
+import dev.omakasekim.ferrite.core.nextKstAt
+import dev.omakasekim.ferrite.airport.Flights
 import dev.omakasekim.ferrite.core.searchScore
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -83,5 +85,26 @@ class CoreTest {
         assertEquals(244, wav.size)
         assertEquals("RIFF", wav.copyOfRange(0, 4).decodeToString())
         assertEquals("data", wav.copyOfRange(36, 40).decodeToString())
+    }
+
+    @Test
+    fun departurePresetsPickTheNextTimeTheClockShowsThem() {
+        // Friday 20:00 in Korea: 08:00 has passed today, so it is Saturday morning, and 23:00 is still tonight.
+        val friday8pm = epochOfKst(2026, 12, 25, 20, 0, 0)
+        assertEquals(epochOfKst(2026, 12, 26, 8, 0, 0), nextKstAt(friday8pm, 8, 0))
+        assertEquals(epochOfKst(2026, 12, 25, 23, 0, 0), nextKstAt(friday8pm, 23, 0))
+        // Late at night the 01:00 preset is the coming one, not the one that started this day.
+        val late = epochOfKst(2026, 12, 31, 23, 30, 0)
+        assertEquals(epochOfKst(2027, 1, 1, 1, 0, 0), nextKstAt(late, 1, 0))
+        // A preset matching the current minute stays today.
+        assertEquals(epochOfKst(2026, 12, 25, 18, 30, 0), nextKstAt(epochOfKst(2026, 12, 25, 18, 30, 20), 18, 30))
+    }
+
+    @Test
+    fun flightBoardWindowDoesNotWrapPastMidnight() {
+        assertEquals("1415", Flights.fromTime(epochOfKst(2026, 12, 25, 15, 15, 0)))
+        assertEquals("0000", Flights.fromTime(epochOfKst(2026, 12, 25, 0, 30, 0)))
+        assertEquals("0000", Flights.fromTime(epochOfKst(2026, 12, 25, 1, 0, 0)))
+        assertEquals("0001", Flights.fromTime(epochOfKst(2026, 12, 25, 1, 1, 0)))
     }
 }

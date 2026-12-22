@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1] - 2026-12-22
+
+- Arrive-by plans (`RoutePlanner.arriveBy`) are now always the trip the planner gives when leaving at the stated departure, and always arrive by the deadline. Before, the refinement could stop one step short and pair a departure with a trip worked out for another departure: on the shipped network, 4 of 210 sampled plans did not match a fresh plan at their departure (one of them for a trip no longer on offer at that time), and 2 of those would arrive after the deadline. A plan that cannot be made to fit is left out. A test on the shipped network now checks this.
+- Departure presets in the rail planner (`출근 08:00` and the others) now mean the next time the clock shows that time, instead of that time today even when it has passed: at 20:00 on a Friday, `출근 08:00` is Saturday morning, with Saturday's intervals. The arrival time shown on screen and in the shared text is counted from the preset departure instead of from now.
+- The airport board asks for flights from 00:00 in the first hour after midnight, instead of from 23xx, which returned only that night's last flights.
+- Kotlin 2.4.21 to 2.5.0, Compose Multiplatform 1.12.2 to 1.13.0, activity-compose 1.13.0 to 1.13.1, Gradle 9.9.3 to 9.9.4; Android compileSdk 37.0 to 37.1, which Compose 1.13 requires.
+
 ## [0.4.0] - 2026-11-27
 
 - Line avoidance (`RouteOptions.avoidLines`) and waypoint routing (`RoutePlanner.planVia`): exclude disrupted or crowded lines from Pareto rail searches, or route through ordered intermediate stations with automatic same-line leg merging and hour-aware transfer waits.

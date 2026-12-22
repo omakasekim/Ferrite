@@ -57,13 +57,24 @@ object Flights {
     private const val BASE = "https://apis.data.go.kr/B551177/StatusOfPassengerFlightsOdp"
 
     suspend fun fetch(key: String, movement: Movement, nowMs: Long): List<Flight> {
-        val time = kstOf(nowMs - 3_600_000)
-        val from = two(time.hour) + two(time.minute)
+        val from = fromTime(nowMs)
         val operation = if (movement == Movement.DEPARTURE) "getPassengerDeparturesOdp" else "getPassengerArrivalsOdp"
         val url = "$BASE/$operation?serviceKey=${encodeKey(key)}&from_time=$from&to_time=2400&lang=K&type=json"
         val result = httpRequest(url)
         if (result.status != 200) throw FlightFeedException("서버 응답 ${result.status}")
         return parse(result.body, movement)
+    }
+
+    /**
+     * The board starts an hour back, for flights still boarding or just landed. The service answers for one day from
+     * midnight, so in the first hour after midnight it starts at 0000 rather than at 23xx, which would show only
+     * tonight's last flights.
+     */
+    fun fromTime(nowMs: Long): String {
+        val now = kstOf(nowMs)
+        if (now.minuteOfDay < 60) return "0000"
+        val time = kstOf(nowMs - 3_600_000)
+        return two(time.hour) + two(time.minute)
     }
 
     /** A key copied from the portal may already be URL encoded, and must not be encoded twice. */

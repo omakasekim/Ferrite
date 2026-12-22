@@ -185,6 +185,12 @@ If Xcode cannot find a JDK, set `JAVA_HOME` in the scheme's environment or in `~
 
 The output in `shared/build/dist/wasmJs/productionExecutable` can go on any static host. Adding `?station=삼각지&line=S4`, `?tab=map` or `?walkFrom=왕십리&walkTo=뚝섬`, `?driveFrom=왕십리&driveTo=강남` or `?trip=서울역,강남,잠실` opens that screen directly.
 
+## Fixed in 0.4.1
+
+- `RoutePlanner.arriveBy` returns only plans that arrive by the deadline when leaving at the departure they give.
+- Departure presets mean the next time the clock shows them, and the arrival shown counts from the preset.
+- The airport board no longer starts at 23xx in the first hour after midnight.
+
 ## New in 0.4.0
 
 - **Line avoidance & via-station routing**: `RouteOptions.avoidLines` excludes disrupted or crowded lines from Pareto rail searches, and `RoutePlanner.planVia(from, via, to, options)` chains multi-stop rail journeys with same-line leg merging and hour-aware transfer waits.

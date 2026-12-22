@@ -50,6 +50,16 @@ fun kstOf(epochMillis: Long): KstTime {
 fun epochOfKst(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int): Long =
     daysFromCivil(year, month, day) * DAY_MS + (hour * 3600L + minute * 60L + second) * 1000L - KST_OFFSET_MS
 
+/**
+ * The next time the clock in Korea reads [hour]:[minute], at or after [nowMs]: later today, or tomorrow when that
+ * time has already passed today.
+ */
+fun nextKstAt(nowMs: Long, hour: Int, minute: Int): Long {
+    val today = kstOf(nowMs)
+    val at = epochOfKst(today.year, today.month, today.day, hour, minute, 0)
+    return if (at >= nowMs - 60_000L) at else at + DAY_MS
+}
+
 private fun floorDiv(a: Long, b: Long): Long {
     var q = a / b
     if ((a xor b) < 0 && q * b != a) q--

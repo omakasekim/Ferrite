@@ -294,7 +294,9 @@ class RoutePlanner(private val network: TransitNetwork) {
 
     /**
      * Computes latest departure times for each Pareto option so that arrival is at or before [arriveByMs].
-     * Uses bounded fixed-point refinement to account for hour-dependent transfer waits.
+     * Uses bounded fixed-point refinement to account for hour-dependent transfer waits. Every plan returned is the
+     * trip the planner gives when leaving at its departure time, and arrives on time; an option that cannot be made
+     * to fit within the refinement steps is left out.
      */
     fun arriveBy(
         from: Station,
@@ -304,29 +306,35 @@ class RoutePlanner(private val network: TransitNetwork) {
     ): List<TimedJourney> {
         val baseline = journeys(from, to, options.copy(departAtMs = null))
         if (baseline.isEmpty()) return emptyList()
-        val quickestGuess = baseline.first().trip.seconds
-        var depart = arriveByMs - quickestGuess * 1000L
+        var depart = arriveByMs - baseline.first().trip.seconds * 1000L
         var best = journeys(from, to, options.copy(departAtMs = depart))
-        repeat(4) {
+        for (step in 0 until 4) {
             val top = best.firstOrNull() ?: return emptyList()
             val candidate = arriveByMs - top.trip.seconds * 1000L
-            if (candidate == depart) return@repeat
+            if (candidate == depart) break
             depart = candidate
             best = journeys(from, to, options.copy(departAtMs = depart))
         }
-        return best.map { journey ->
+        return best.mapNotNull { journey ->
             var d = arriveByMs - journey.trip.seconds * 1000L
-            var chosen = journey
-            repeat(3) {
+            var latest: TimedJourney? = null
+            for (step in 0 until 6) {
                 val refreshed = journeys(from, to, options.copy(departAtMs = d))
                     .firstOrNull { it.trip.transferCount == journey.trip.transferCount }
-                    ?: return@repeat
+                    ?: break
                 val arrival = d + refreshed.trip.seconds * 1000L
-                chosen = refreshed
-                if (arrival <= arriveByMs && arriveByMs - arrival < 60_000L) return@repeat
-                d = arriveByMs - refreshed.trip.seconds * 1000L
+                if (arrival <= arriveByMs) {
+                    if (latest == null || d > latest.departAtMs) latest = TimedJourney(departAtMs = d, arriveAtMs = arrival, journey = refreshed)
+                    if (arriveByMs - arrival < 60_000L) break
+                    val later = arriveByMs - refreshed.trip.seconds * 1000L
+                    if (later <= d) break
+                    d = later
+                } else {
+                    // Leaving at d runs late, because the waits got longer: leave earlier by as much.
+                    d -= arrival - arriveByMs
+                }
             }
-            TimedJourney(departAtMs = d, arriveAtMs = d + chosen.trip.seconds * 1000L, journey = chosen)
+            latest
         }
     }
 
