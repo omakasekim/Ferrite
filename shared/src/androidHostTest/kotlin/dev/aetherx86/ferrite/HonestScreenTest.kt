@@ -12,6 +12,7 @@ import dev.omakasekim.ferrite.live.BoardEngine
 import dev.omakasekim.ferrite.live.BoardPath
 import dev.omakasekim.ferrite.live.FeedException
 import dev.omakasekim.ferrite.live.FeedSource
+import dev.omakasekim.ferrite.live.ServiceEstimator
 import dev.omakasekim.ferrite.route.RouteOptions
 import dev.omakasekim.ferrite.route.RoutePlanner
 import dev.omakasekim.ferrite.ui.board.BoardDisplay
@@ -226,5 +227,12 @@ class HonestScreenTest {
         }
         // A plain Sunday is not a holiday.
         assertTrue(tripWarnings(plain, epochOfKst(2026, 12, 20, 12, 0, 0)).isEmpty())
+    }
+
+    @Test
+    fun anEstimatedTrainKeepsItsArrivalTimeFromOneFrameToTheNext() {
+        val noon = epochOfKst(2026, 12, 22, 12, 0, 0)
+        val arrivals = (0L..900L step 50).map { ServiceEstimator.next(path, noon + it).trains.first().arrivalAtMs }.toSet()
+        assertEquals(1, arrivals.size)
     }
 }

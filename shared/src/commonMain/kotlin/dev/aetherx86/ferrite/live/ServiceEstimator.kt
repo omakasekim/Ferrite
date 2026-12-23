@@ -54,7 +54,8 @@ object ServiceEstimator {
      */
     fun next(path: BoardPath, nowMs: Long, count: Int = 3): ArrivalFeed {
         val now = kstOf(nowMs)
-        val startOfDay = nowMs - serviceSeconds(now) * 1000L
+        // On a whole second, or every train would be a slightly different one at each frame.
+        val startOfDay = nowMs - nowMs % 1000L - serviceSeconds(now) * 1000L
         val trains = ArrayList<Approach>()
         val weekday = now.serviceWeekday
         // Trains that already left the far end of the line can still be on the way here.

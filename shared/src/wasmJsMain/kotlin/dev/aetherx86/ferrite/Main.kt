@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+
 package dev.omakasekim.ferrite
 
 import androidx.compose.ui.ExperimentalComposeUiApi

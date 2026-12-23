@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+
 package dev.omakasekim.ferrite.platform
 
 import dev.omakasekim.ferrite.audio.BoardSound
