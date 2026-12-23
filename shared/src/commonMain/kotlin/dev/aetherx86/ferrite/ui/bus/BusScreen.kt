@@ -169,7 +169,7 @@ private fun StopCard(stop: BusStop, open: Boolean, demo: Boolean, onClick: () ->
             arrivals?.takeIf { now - reportedAt < REPORT_LIFETIME_MS }?.let { list ->
                 val at = kstOf(reportedAt)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SourceTag(if (demo) "시연" else "실시간", !demo)
+                    SourceTag(if (demo) "시연" else if (problem != null) "지난 정보" else "실시간", !demo && problem == null)
                     Spacer(Modifier.width(6.dp))
                     Label("${two(at.hour)}:${two(at.minute)}:${two(at.second)} 기준", size = 12.sp, color = Palette.TextDim)
                 }

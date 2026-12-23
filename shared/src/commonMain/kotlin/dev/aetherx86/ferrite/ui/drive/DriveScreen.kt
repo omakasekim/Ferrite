@@ -85,6 +85,7 @@ fun DriveScreen(fromStation: Station? = null, toStation: Station? = null, fromSp
     var parkingTarget by remember { mutableStateOf<MapPoi?>(null) }
     var loading by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var tries by remember { mutableStateOf(0) }
     val plan = BatteryPlan(battery, capacityKwh = 64.0, kwhPerKm = 0.17)
 
     LaunchedEffect(Unit) {
@@ -98,7 +99,7 @@ fun DriveScreen(fromStation: Station? = null, toStation: Station? = null, fromSp
         parkings = runCatching { MapPois.near(target.position, setOf("parking"), 700, 5) }.getOrDefault(emptyList())
     }
 
-    LaunchedEffect(from, to, vehicle, avoidTolls, height, weight, parkingTarget, battery) {
+    LaunchedEffect(from, to, vehicle, avoidTolls, height, weight, parkingTarget, battery, tries) {
         result = null
         charger = null
         problem = null
@@ -159,7 +160,7 @@ fun DriveScreen(fromStation: Station? = null, toStation: Station? = null, fromSp
             from == null || to == null -> Box(Modifier.padding(14.dp)) {
                 NoticeCard("어디로 갈까요", "출발지와 도착지를 고르면 차종에 맞는 길을 찾습니다. 실시간 교통은 반영하지 않습니다.")
             }
-            problem != null -> Box(Modifier.padding(14.dp)) { NoticeCard("길을 찾지 못했습니다", problem!!) }
+            problem != null -> Box(Modifier.padding(14.dp)) { NoticeCard("길을 찾지 못했습니다", problem!!, action = "다시 시도", onAction = { tries++ }) }
             current == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Label(if (loading) "길을 찾는 중" else "", size = 14.sp, weight = FontWeight.Bold, color = Palette.TextSoft)
             }

@@ -9,7 +9,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
 
 data class BusStop(val id: String, val code: String, val name: String, val position: LatLng, val meters: Int, val cityCode: String?)
 
@@ -24,6 +23,7 @@ class BusFeedException(message: String) : Exception(message)
 object BusFeed {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private const val NATIONAL = "https://apis.data.go.kr/1613000"
+    private const val UNREADABLE = "버스 정보를 읽지 못했습니다"
     private const val SEOUL = "http://ws.bus.go.kr/api/rest"
 
     private fun encodeKey(key: String): String =
@@ -68,14 +68,27 @@ object BusFeed {
         else -> emptyList()
     }
 
+    private fun root(text: String): JsonObject =
+        try {
+            json.parseToJsonElement(text) as? JsonObject
+        } catch (_: IllegalArgumentException) {
+            null
+        } ?: throw BusFeedException(UNREADABLE)
+
     private fun nationalItems(text: String): List<JsonObject> {
-        val body = json.parseToJsonElement(text).jsonObject["response"]?.jsonObject?.get("body") as? JsonObject ?: return emptyList()
+        val response = root(text)["response"] as? JsonObject ?: throw BusFeedException(UNREADABLE)
+        val header = response["header"] as? JsonObject
+        val code = header?.get("resultCode").text()
+        // A refused request also comes with no buses in it, and must not read as an empty stop.
+        if (code.isNotEmpty() && code != "00" && code != "0") throw BusFeedException(header?.get("resultMsg").text().ifEmpty { code })
+        val body = response["body"] as? JsonObject ?: throw BusFeedException(UNREADABLE)
         val items = body["items"] as? JsonObject ?: return emptyList()
         return list(items["item"])
     }
 
     private fun seoulItems(text: String): List<JsonObject> {
-        val root = json.parseToJsonElement(text).jsonObject
+        val root = root(text)
+        if ("msgHeader" !in root && "msgBody" !in root) throw BusFeedException(UNREADABLE)
         val header = root["msgHeader"] as? JsonObject
         val code = header?.get("headerCd").text()
         if (code.isNotEmpty() && code != "0" && code != "4") throw BusFeedException(header?.get("headerMsg").text().ifEmpty { code })
@@ -90,7 +103,7 @@ object BusFeed {
     }
 
     fun parseNationalArrivals(text: String): List<BusArrival> = nationalItems(text).map { item ->
-        val seconds = item["arrtime"].text().toIntOrNull()
+        val seconds = item["arrtime"].text().toIntOrNull()?.takeIf { it >= 0 }
         val stops = item["arrprevstationcnt"].text().toIntOrNull()
         BusArrival(
             route = item["routeno"].text(),

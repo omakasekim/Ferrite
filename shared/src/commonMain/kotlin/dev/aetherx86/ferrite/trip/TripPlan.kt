@@ -25,17 +25,19 @@ data class TripDay(val stops: List<TripStop> = emptyList(), val startMinute: Int
 data class TripPlan(val days: List<TripDay> = listOf(TripDay()), val walking: Boolean = false)
 
 /** One stop in time, with the travel that gets you there. */
-data class TimedStop(val stop: TripStop, val arriveMinute: Int, val leaveMinute: Int, val travelMinutes: Int)
+data class TimedStop(val stop: TripStop, val arriveMinute: Int, val leaveMinute: Int, val travelMinutes: Int, /** False when a journey on the way here has no known time, so the clock is too early. */ val timeKnown: Boolean = true)
 
 /** Works out a day's timeline from the travel times between stops. */
 fun timeline(day: TripDay, legSeconds: List<Int>): List<TimedStop> {
     var clock = day.startMinute
+    var known = true
     return day.stops.mapIndexed { index, stop ->
+        if (index > 0 && index - 1 !in legSeconds.indices) known = false
         val travel = if (index == 0) 0 else ((legSeconds.getOrElse(index - 1) { 0 } + 30) / 60)
         clock += travel
         val arrive = clock
         clock += stop.stayMinutes
-        TimedStop(stop, arrive, clock, travel)
+        TimedStop(stop, arrive, clock, travel, known)
     }
 }
 
@@ -118,13 +120,24 @@ fun optimizeOrder(stops: List<TripStop>, fixFirst: Boolean = true): List<Int> {
 }
 
 class TripStore(private val store: KeyValueStore) {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
-    fun load(): TripPlan = store.getString(KEY)?.let { runCatching { json.decodeFromString(TripPlan.serializer(), it) }.getOrNull() } ?: TripPlan()
+    /** The saved plan. One that cannot be read is kept under [UNREADABLE_KEY], since the next save writes over it. */
+    fun load(): TripPlan {
+        val text = store.getString(KEY) ?: return TripPlan()
+        val plan = try {
+            json.decodeFromString(TripPlan.serializer(), text)
+        } catch (_: IllegalArgumentException) {
+            store.putString(UNREADABLE_KEY, text)
+            return TripPlan()
+        }
+        return if (plan.days.isEmpty()) plan.copy(days = listOf(TripDay())) else plan
+    }
 
     fun save(plan: TripPlan) = store.putString(KEY, json.encodeToString(TripPlan.serializer(), plan))
 
     private companion object {
         const val KEY = "trip"
+        const val UNREADABLE_KEY = "trip.unreadable"
     }
 }

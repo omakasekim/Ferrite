@@ -20,6 +20,10 @@ data class LineDto(
     val live: Int? = null,
     val edges: List<List<Int>>,
     val oneWay: List<List<Int>> = emptyList(),
+    /** Station, junction, station: no train runs straight through this way, in either direction. */
+    val breaks: List<List<Int>> = emptyList(),
+    /** Stations where this line only calls a few times a day, or about once an hour. */
+    val rare: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -114,6 +118,11 @@ class TransitNetwork(dto: NetworkDto) {
 
     private val transferSeconds: Map<Triple<Int, String, String>, Int>
 
+    /** line id -> (station, junction, station), both ways round. */
+    private val breaks: Map<String, Set<Triple<Int, Int, Int>>>
+
+    private val rare: Map<String, Set<Int>> = dto.lines.associate { it.id to it.rare.toSet() }
+
     val runs: Map<String, List<Run>> = dto.runs.mapValues { (region, runs) ->
         runs.mapNotNull { run ->
             val known = run.stations.filter { it in stationById }
@@ -159,6 +168,16 @@ class TransitNetwork(dto: NetworkDto) {
             built[line.id] = outgoing
         }
         hops = built
+        breaks = dto.lines.filter { it.breaks.isNotEmpty() }.associate { line ->
+            line.id to line.breaks.flatMap { entry ->
+                if (entry.size != 3 || entry.any { it !in stationById }) {
+                    problems += NetworkIssue("line ${line.id}", "a break needs three known stations: $entry")
+                    emptyList()
+                } else {
+                    listOf(Triple(entry[0], entry[1], entry[2]), Triple(entry[2], entry[1], entry[0]))
+                }
+            }.toSet()
+        }
         val walks = HashMap<Triple<Int, String, String>, Int>()
         // A change between two branches of one line is real data, measured like any other, so it is kept.
         for (t in dto.transfers) {
@@ -226,6 +245,21 @@ class TransitNetwork(dto: NetworkDto) {
 
     fun secondsBetween(lineId: String, from: Int, to: Int): Int? =
         hopsFrom(lineId, from).firstOrNull { it.to == to }?.seconds
+
+    /** Whether this line has places where a rider must change from one of its trains to another. */
+    fun hasBreaks(lineId: String): Boolean = lineId in breaks
+
+    fun isJunction(lineId: String, stationId: Int): Boolean = breaks[lineId]?.any { it.second == stationId } == true
+
+    /** Whether one train goes from [from] by way of [at] to [to]. Trains do not turn back, and some branches need a change. */
+    fun runsThrough(lineId: String, from: Int, at: Int, to: Int): Boolean =
+        from != to && breaks[lineId]?.contains(Triple(from, at, to)) != true
+
+    /** Whether this line calls here so seldom that a trip needs its timetable. */
+    fun isRare(lineId: String, stationId: Int): Boolean = rare[lineId]?.contains(stationId) == true
+
+    /** Whether the walk between these platforms was measured by an operator, rather than taken as an average one. */
+    fun transferMeasured(stationId: Int, fromLine: String, toLine: String): Boolean = Triple(stationId, fromLine, toLine) in transferSeconds
 
     /** Time to change lines inside a station, as measured where there is a measurement. */
     fun transferSeconds(stationId: Int, fromLine: String, toLine: String): Int =

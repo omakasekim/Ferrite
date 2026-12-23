@@ -209,10 +209,10 @@ private fun RailPlanner(initialFrom: Station?, initialTo: Station?, onBoard: (St
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.weight(1f)) {
             item { TripSummary(trip, presetDepartMs) }
-            if (trip.outsideServiceHours) {
+            tripWarnings(trip, departAtMs).forEach { warning ->
                 item {
                     Spacer(Modifier.height(8.dp))
-                    NoticeCard("열차가 다니지 않을 수 있습니다", "출발이나 환승 시각이 평소 운행 시간 밖입니다. 첫차와 막차 시각을 확인해 주세요.")
+                    NoticeCard(warning.title, warning.body)
                 }
             }
             item { Spacer(Modifier.height(8.dp)) }
@@ -234,7 +234,7 @@ private fun RailPlanner(initialFrom: Station?, initialTo: Station?, onBoard: (St
                         Row(Modifier.padding(start = 22.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             AppIcon(Icon.WALK, Palette.TextDim, size = 16.dp)
                             Spacer(Modifier.width(6.dp))
-                            Label("${transfer.toLine.name}(으)로 환승, 걷는 시간 ${formatDuration(transfer.seconds)}, 기다림 약 ${formatDuration(transfer.waitSeconds)}", size = 13.sp, color = Palette.TextSoft, maxLines = 2)
+                            Label("${transfer.toLine.name}${if (transfer.sameLine) " 다른 열차" else "(으)"}로 환승, 걷는 시간 ${formatDuration(transfer.seconds)}${if (transfer.measured) "" else "(측정값 없음, 추정)"}, 기다림 약 ${formatDuration(transfer.waitSeconds)}", size = 13.sp, color = Palette.TextSoft, maxLines = Int.MAX_VALUE)
                         }
                     }
                 }
@@ -252,7 +252,8 @@ internal fun formatDuration(seconds: Int): String {
 private fun shareText(trip: Trip, departAtMs: Long?): String {
     val arrive = kstOf((departAtMs ?: nowMillis()) + trip.seconds * 1000L)
     val path = trip.legs.joinToString(" > ") { "${it.line.name} ${it.from.name}-${it.to.name}" }
-    return "${trip.legs.first().from.name}역에서 ${trip.legs.last().to.name}역까지 ${formatDuration(trip.seconds)}, ${two(arrive.hour)}:${two(arrive.minute)} 도착 예상\n$path"
+    return "${trip.legs.first().from.name}역에서 ${trip.legs.last().to.name}역까지 ${formatDuration(trip.seconds)}, ${if (trip.outsideServiceHours) "운행 시간 확인 필요" else "${two(arrive.hour)}:${two(arrive.minute)} 도착 예상"}\n$path" +
+        tripWarnings(trip, departAtMs ?: nowMillis()).joinToString("") { "\n주의: ${it.title}" }
 }
 
 @Composable
@@ -286,21 +287,23 @@ private fun TripSummary(trip: Trip, departAtMs: Long?) {
             }
             Label("분", size = 17.sp, weight = FontWeight.Bold, color = Palette.Accent)
             Spacer(Modifier.weight(1f))
-            Label("약 ${two(arrive.hour)}:${two(arrive.minute)} 도착 예상", size = 13.sp, weight = FontWeight.Bold)
+            // With no train to catch there is no arrival to promise.
+            Label(if (trip.outsideServiceHours) "운행 시간 확인 필요" else "약 ${two(arrive.hour)}:${two(arrive.minute)} 도착 예상", size = 13.sp, weight = FontWeight.Bold)
         }
         Spacer(Modifier.height(4.dp))
         val details = listOfNotNull(
             "환승 ${trip.transferCount}회",
             "${(trip.meters / 100).toInt() / 10.0}km",
-            trip.fare?.let { "약 ${formatWon(it)}원" },
+            fareText(trip),
+            if (trip.firstWaitSeconds > 0) "첫 열차 기다림 약 ${formatDuration(trip.firstWaitSeconds)} 포함" else null,
         ).joinToString(" \u00B7 ")
-        Label(details, size = 12.sp, color = Palette.TextDim, maxLines = 2)
+        Label(details, size = 12.sp, color = Palette.TextSoft, maxLines = Int.MAX_VALUE)
         Spacer(Modifier.height(12.dp))
         TripBar(trip)
     }
 }
 
-private fun formatWon(value: Int): String {
+internal fun formatWon(value: Int): String {
     val text = value.toString()
     return if (text.length > 3) text.dropLast(3) + "," + text.takeLast(3) else text
 }

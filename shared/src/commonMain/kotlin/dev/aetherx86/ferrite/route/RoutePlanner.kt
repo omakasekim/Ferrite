@@ -20,17 +20,31 @@ data class TripTransfer(
     val seconds: Int,
     /** The expected wait for the next train once on its platform. */
     val waitSeconds: Int = TransferModel.AVERAGE_WAIT_SECONDS,
-)
+    /** False where no operator has published the walk, and an average one is assumed. */
+    val measured: Boolean = true,
+) {
+    /** A change from one train to another of the same line, where a branch leaves it. */
+    val sameLine: Boolean get() = fromLine.id == toLine.id
+}
 
 data class Trip(
     val legs: List<Leg>,
     val transfers: List<TripTransfer>,
+    /** From reaching the first platform to getting off the last train: [firstWaitSeconds], the rides and the changes. */
     val seconds: Int,
     val meters: Double,
     /** Fare in won by card for an adult, where the fare rules are known. */
     val fare: Int?,
-    /** The trip starts, or a change happens, at an hour when trains do not usually run. Only known with a start time. */
+    /** The trip starts, changes or ends at an hour when trains do not usually run. Only known with a start time. */
     val outsideServiceHours: Boolean = false,
+    /** The expected wait for the first train. Only known with a start time, and zero without one. */
+    val firstWaitSeconds: Int = 0,
+    /** A train is boarded late enough in the evening that the last one may have gone. Only known with a start time. */
+    val lastTrainNear: Boolean = false,
+    /** Part of the trip is on a stretch with only a few trains a day, or about one an hour. */
+    val rareService: Boolean = false,
+    /** Why [fare] is missing, in words for the screen. */
+    val fareNote: String? = null,
 ) {
     val transferCount: Int get() = transfers.size
 }
@@ -65,7 +79,25 @@ data class TimedJourney(
 
 /** Finds trips on the rail network. It runs on the device and needs no connection. */
 class RoutePlanner(private val network: TransitNetwork) {
-    private data class State(val station: Int, val line: String)
+    /**
+     * A train of [line] at [station]. On lines where some branches need a change, [via] is the station the train came
+     * from, because that decides where it can go next. Anywhere else, and on the platform before boarding, it is [NOWHERE].
+     */
+    private data class State(val station: Int, val line: String, val via: Int = NOWHERE)
+
+    /** Where the train in [state] can go next. */
+    private fun ridesFrom(state: State): List<Pair<State, Int>> {
+        val tracked = network.hasBreaks(state.line)
+        return network.hopsFrom(state.line, state.station).mapNotNull { hop ->
+            if (state.via != NOWHERE && !network.runsThrough(state.line, state.via, state.station, hop.to)) null
+            else State(hop.to, state.line, if (tracked) state.station else NOWHERE) to hop.seconds
+        }
+    }
+
+    /** The lines to change to from [state], which at a branch includes its own. */
+    private fun changesFrom(state: State): List<String> =
+        network.station(state.station)?.lines.orEmpty().map { it.id }
+            .filter { it != state.line || (state.via != NOWHERE && network.isJunction(it, state.station)) }
 
     /** How a search reached a state: by riding from [parent] in the same round, or by changing lines in the round before. */
     private class Label(val time: Int, val parent: State?, val ride: Boolean, val walk: Int = 0, val wait: Int = 0)
@@ -73,7 +105,7 @@ class RoutePlanner(private val network: TransitNetwork) {
     /** One step of a found trip, in order. */
     private sealed class Step {
         class Ride(val line: String, val from: Int, val to: Int, val seconds: Int) : Step()
-        class Change(val station: Int, val fromLine: String, val toLine: String, val walk: Int, val wait: Int, val atSeconds: Int) : Step()
+        class Change(val station: Int, val fromLine: String, val toLine: String, val walk: Int, val wait: Int) : Step()
     }
 
     /**
@@ -98,29 +130,24 @@ class RoutePlanner(private val network: TransitNetwork) {
                 goal = state
                 break
             }
-            for (hop in network.hopsFrom(state.line, state.station)) {
-                relax(State(hop.to, state.line), cost + hop.seconds, state, best, parent, queue)
+            for ((next, seconds) in ridesFrom(state)) {
+                relax(next, cost + seconds, state, best, parent, queue)
             }
-            network.station(state.station)?.lines?.forEach { other ->
-                if (other.id != state.line) {
-                    val walk = network.transferSeconds(state.station, state.line, other.id)
-                    relax(State(state.station, other.id), cost + walk + TransferModel.AVERAGE_WAIT_SECONDS + preference.transferWeightSeconds, state, best, parent, queue)
-                }
+            for (other in changesFrom(state)) {
+                val walk = network.transferSeconds(state.station, state.line, other)
+                relax(State(state.station, other), cost + walk + TransferModel.AVERAGE_WAIT_SECONDS + preference.transferWeightSeconds, state, best, parent, queue)
             }
         }
         val end = goal ?: return null
         val states = generateSequence(end) { parent[it] }.toList().reversed()
         val steps = ArrayList<Step>()
-        var elapsed = 0
         for ((a, b) in states.zipWithNext()) {
-            if (a.line == b.line) {
+            if (a.station != b.station) {
                 val seconds = network.secondsBetween(a.line, a.station, b.station) ?: 0
                 steps += Step.Ride(a.line, a.station, b.station, seconds)
-                elapsed += seconds
             } else {
                 val walk = network.transferSeconds(b.station, a.line, b.line)
-                steps += Step.Change(b.station, a.line, b.line, walk, TransferModel.AVERAGE_WAIT_SECONDS, elapsed)
-                elapsed += walk + TransferModel.AVERAGE_WAIT_SECONDS
+                steps += Step.Change(b.station, a.line, b.line, walk, TransferModel.AVERAGE_WAIT_SECONDS)
             }
         }
         return assemble(steps, null)
@@ -155,7 +182,10 @@ class RoutePlanner(private val network: TransitNetwork) {
         val found = ArrayList<Pair<Int, State>>()
         var seeds: Map<State, Label> = from.lines
             .filter { it.id !in options.avoidLines }
-            .associate { State(from.id, it.id) to Label(0, null, ride = false) }
+            .associate {
+                val wait = options.departAtMs?.let { at -> TransferModel.waitAt(network, it.id, from.id, at) } ?: 0
+                State(from.id, it.id) to Label(wait, null, ride = false, wait = wait)
+            }
         for (round in 0..options.maxTransfers.coerceIn(0, MAX_ROUNDS)) {
             if (seeds.isEmpty()) break
             val labels = HashMap<State, Label>()
@@ -177,9 +207,8 @@ class RoutePlanner(private val network: TransitNetwork) {
                     break
                 }
                 settled += state
-                for (hop in network.hopsFrom(state.line, state.station)) {
-                    val next = State(hop.to, state.line)
-                    val t = time + hop.seconds
+                for ((next, seconds) in ridesFrom(state)) {
+                    val t = time + seconds
                     if (t >= bestTarget || t >= (bestAny[next] ?: Int.MAX_VALUE)) continue
                     if (t < (labels[next]?.time ?: Int.MAX_VALUE)) {
                         labels[next] = Label(t, state, ride = true)
@@ -201,14 +230,13 @@ class RoutePlanner(private val network: TransitNetwork) {
                 val label = labels.getValue(state)
                 // Changing twice in a row at one station is never better than changing once.
                 if (!label.ride) continue
-                val station = network.station(state.station) ?: continue
-                for (other in station.lines) {
-                    if (other.id == state.line || other.id in options.avoidLines) continue
-                    val walk = TransferModel.walkSeconds(network.transferSeconds(state.station, state.line, other.id), options.pace)
+                for (other in changesFrom(state)) {
+                    if (other in options.avoidLines) continue
+                    val walk = TransferModel.walkSeconds(network.transferSeconds(state.station, state.line, other), options.pace)
                     val onPlatform = label.time + walk
-                    val wait = TransferModel.waitSeconds(other.id, options.departAtMs?.plus(onPlatform * 1000L))
+                    val wait = TransferModel.waitAt(network, other, state.station, options.departAtMs?.plus(onPlatform * 1000L))
                     val t = onPlatform + wait
-                    val next = State(state.station, other.id)
+                    val next = State(state.station, other)
                     if (t < bestTarget && t < (nextSeeds[next]?.time ?: Int.MAX_VALUE)) {
                         nextSeeds[next] = Label(t, state, ride = false, walk = walk, wait = wait)
                     }
@@ -216,7 +244,10 @@ class RoutePlanner(private val network: TransitNetwork) {
             }
             seeds = nextSeeds
         }
-        return found.map { (round, end) -> assemble(stepsTo(rounds, round, end), options.departAtMs) }.sortedBy { it.seconds }
+        return found.map { (round, end) ->
+            val (steps, firstWait) = stepsTo(rounds, round, end)
+            assemble(steps, options.departAtMs, firstWait)
+        }.sortedBy { it.seconds }
     }
 
     /**
@@ -258,38 +289,37 @@ class RoutePlanner(private val network: TransitNetwork) {
         val mergedLegs = ArrayList<Leg>()
         val mergedTransfers = ArrayList<TripTransfer>()
         var elapsed = 0
-        var outside = options.departAtMs != null && !TransferModel.inService(options.departAtMs)
+        var firstWait = 0
 
         for ((start, end) in stops.zipWithNext()) {
             val segDepart = options.departAtMs?.plus(elapsed * 1000L)
             val segTrip = journeys(start, end, options.copy(departAtMs = segDepart)).firstOrNull()?.trip ?: return null
-            if (segTrip.outsideServiceHours) outside = true
             val prevLeg = mergedLegs.lastOrNull()
             val firstLeg = segTrip.legs.firstOrNull() ?: return null
             if (prevLeg != null) {
-                if (prevLeg.line.id == firstLeg.line.id) {
+                // The same train carries on only if it runs that way. Otherwise, as when going back, there is a change.
+                val before = prevLeg.stations[prevLeg.stations.size - 2].id
+                if (prevLeg.line.id == firstLeg.line.id && network.runsThrough(firstLeg.line.id, before, start.id, firstLeg.stations[1].id)) {
                     val combinedStations = prevLeg.stations + firstLeg.stations.drop(1)
                     mergedLegs[mergedLegs.lastIndex] = Leg(prevLeg.line, combinedStations, prevLeg.seconds + firstLeg.seconds)
                     mergedLegs.addAll(segTrip.legs.drop(1))
                 } else {
                     val walk = TransferModel.walkSeconds(network.transferSeconds(start.id, prevLeg.line.id, firstLeg.line.id), options.pace)
                     val atPlatform = options.departAtMs?.plus((elapsed + walk) * 1000L)
-                    if (atPlatform != null && !TransferModel.inService(atPlatform)) outside = true
-                    val wait = TransferModel.waitSeconds(firstLeg.line.id, atPlatform)
-                    mergedTransfers += TripTransfer(start, prevLeg.line, firstLeg.line, walk, wait)
+                    val wait = TransferModel.waitAt(network, firstLeg.line.id, start.id, atPlatform)
+                    mergedTransfers += TripTransfer(start, prevLeg.line, firstLeg.line, walk, wait, network.transferMeasured(start.id, prevLeg.line.id, firstLeg.line.id))
                     elapsed += walk + wait
                     mergedLegs.addAll(segTrip.legs)
                 }
             } else {
+                firstWait = segTrip.firstWaitSeconds
+                elapsed += firstWait
                 mergedLegs.addAll(segTrip.legs)
             }
             mergedTransfers.addAll(segTrip.transfers)
-            elapsed += segTrip.seconds
+            elapsed += segTrip.seconds - segTrip.firstWaitSeconds
         }
-        val rideSeconds = mergedLegs.sumOf { it.seconds }
-        val changeSeconds = mergedTransfers.sumOf { it.seconds + it.waitSeconds }
-        val meters = mergedLegs.sumOf { leg -> leg.stations.zipWithNext().sumOf { (a, b) -> distanceMeters(a.location, b.location) } } * TRACK_FACTOR
-        return Trip(mergedLegs, mergedTransfers, rideSeconds + changeSeconds, meters, fareOf(mergedLegs, meters), outside)
+        return tripOf(mergedLegs, mergedTransfers, firstWait, options.departAtMs)
     }
 
     /**
@@ -338,25 +368,29 @@ class RoutePlanner(private val network: TransitNetwork) {
         }
     }
 
-    private fun stepsTo(rounds: List<Map<State, Label>>, round: Int, end: State): List<Step> {
+    private fun stepsTo(rounds: List<Map<State, Label>>, round: Int, end: State): Pair<List<Step>, Int> {
         val steps = ArrayList<Step>()
         var k = round
         var state = end
+        val firstWait: Int
         while (true) {
             val label = rounds[k].getValue(state)
-            val parent = label.parent ?: break
+            val parent = label.parent
+            if (parent == null) {
+                firstWait = label.wait
+                break
+            }
             if (label.ride) {
                 val before = rounds[k].getValue(parent)
                 steps += Step.Ride(state.line, parent.station, state.station, label.time - before.time)
             } else {
                 k--
-                val before = rounds[k].getValue(parent)
-                steps += Step.Change(state.station, parent.line, state.line, label.walk, label.wait, before.time)
+                steps += Step.Change(state.station, parent.line, state.line, label.walk, label.wait)
             }
             state = parent
         }
         steps.reverse()
-        return steps
+        return steps to firstWait
     }
 
     private fun relax(
@@ -374,13 +408,12 @@ class RoutePlanner(private val network: TransitNetwork) {
         }
     }
 
-    private fun assemble(steps: List<Step>, departAtMs: Long?): Trip {
+    private fun assemble(steps: List<Step>, departAtMs: Long?, firstWait: Int = 0): Trip {
         val legs = ArrayList<Leg>()
         val transfers = ArrayList<TripTransfer>()
         var legLine: String? = null
         var legStations = ArrayList<Station>()
         var legSeconds = 0
-        var outside = departAtMs != null && !TransferModel.inService(departAtMs)
         fun flush() {
             val line = legLine
             if (line != null && legStations.size > 1) legs += Leg(network.line(line)!!, legStations, legSeconds)
@@ -401,29 +434,51 @@ class RoutePlanner(private val network: TransitNetwork) {
                 }
                 is Step.Change -> {
                     flush()
-                    transfers += TripTransfer(network.station(step.station)!!, network.line(step.fromLine)!!, network.line(step.toLine)!!, step.walk, step.wait)
-                    if (departAtMs != null && !TransferModel.inService(departAtMs + (step.atSeconds + step.walk) * 1000L)) outside = true
+                    transfers += TripTransfer(network.station(step.station)!!, network.line(step.fromLine)!!, network.line(step.toLine)!!, step.walk, step.wait, network.transferMeasured(step.station, step.fromLine, step.toLine))
                 }
             }
         }
         flush()
-        val rideSeconds = legs.sumOf { it.seconds }
-        val changeSeconds = transfers.sumOf { it.seconds + it.waitSeconds }
+        return tripOf(legs, transfers, firstWait, departAtMs)
+    }
+
+    /** Adds a trip up, and looks along it for what a rider should be told. */
+    private fun tripOf(legs: List<Leg>, transfers: List<TripTransfer>, firstWait: Int, departAtMs: Long?): Trip {
+        var clock = 0
+        var outside = false
+        var late = false
+        for ((index, leg) in legs.withIndex()) {
+            val change = if (index > 0) transfers[index - 1] else null
+            clock += change?.seconds ?: 0
+            if (departAtMs != null) {
+                val boarding = departAtMs + clock * 1000L
+                if (!TransferModel.inService(boarding)) outside = true
+                if (TransferModel.lastTrainNear(boarding)) late = true
+            }
+            clock += (change?.waitSeconds ?: firstWait) + leg.seconds
+            if (departAtMs != null && !TransferModel.stillRunning(departAtMs + clock * 1000L)) outside = true
+        }
+        val rare = legs.any { leg -> leg.stations.any { network.isRare(leg.line.id, it.id) } }
         val meters = legs.sumOf { leg -> leg.stations.zipWithNext().sumOf { (a, b) -> distanceMeters(a.location, b.location) } } * TRACK_FACTOR
-        return Trip(legs, transfers, rideSeconds + changeSeconds, meters, fareOf(legs, meters), outside)
+        val (fare, note) = fareOf(legs, meters)
+        return Trip(legs, transfers, clock, meters, fare, outside, firstWait, late, rare, note)
     }
 
     /**
      * The capital area's distance fare: a base charge for the first 10 km, then a step every 5 km up to 50 km, and
-     * every 8 km beyond that. Other cities use other rules, which are not modelled, so they get no figure.
+     * every 8 km beyond that. Other cities, and lines with fare tables of their own, use rules that are not modelled, so
+     * they get no figure but a reason.
      */
-    private fun fareOf(legs: List<Leg>, meters: Double): Int? {
-        if (legs.any { it.line.region != "capital" }) return null
+    private fun fareOf(legs: List<Leg>, meters: Double): Pair<Int?, String?> {
+        if (legs.any { it.line.region != "capital" }) return null to "이 도시의 요금은 계산하지 않습니다"
+        val own = legs.firstOrNull { leg -> leg.line.id in OWN_FARE_LINES || (leg.line.id == "AR" && leg.stations.any { it.name in AIRPORT_FARE_STATIONS }) }
+        if (own != null) return null to "${own.line.name}은 요금이 따로 있어 계산하지 않습니다"
         val km = meters / 1000
         var fare = BASE_FARE
         if (km > 10) fare += STEP_FARE * ceilDiv(minOf(km, 50.0) - 10, 5.0)
         if (km > 50) fare += STEP_FARE * ceilDiv(km - 50, 8.0)
-        return fare
+        if (legs.any { it.line.id == "UJ" }) fare += UIJEONGBU_EXTRA
+        return fare to null
     }
 
     private fun ceilDiv(value: Double, step: Double): Int = kotlin.math.ceil(value / step).toInt()
@@ -473,6 +528,18 @@ class RoutePlanner(private val network: TransitNetwork) {
 
         private const val BASE_FARE = 1550
         private const val STEP_FARE = 100
+
+        /** Charged on top on the Uijeongbu light rail since 28 June 2025. */
+        private const val UIJEONGBU_EXTRA = 200
+
+        /** Lines that add charges by section, or do not share the capital area's fare at all. */
+        private val OWN_FARE_LINES = setOf("SN", "GA", "GO")
+
+        /** The airport railroad past Cheongna has its own fares. */
+        private val AIRPORT_FARE_STATIONS = setOf("영종", "운서", "공항화물청사", "인천공항1터미널", "인천공항2터미널")
+
+        /** Not a station id: those start at 0. */
+        private const val NOWHERE = -1
 
         /** Track is a little longer than a straight line between stations. */
         private const val TRACK_FACTOR = 1.08

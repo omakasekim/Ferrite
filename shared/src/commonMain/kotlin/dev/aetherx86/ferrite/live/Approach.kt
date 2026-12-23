@@ -20,7 +20,13 @@ data class Approach(
     val arrivalAtMs: Long,
     val express: Boolean = false,
     val lastTrain: Boolean = false,
+    /** The operator said where this train is but not when it comes, so [arrivalAtMs] is worked out from the distance. */
+    val timeEstimated: Boolean = false,
 )
+
+/** The label a train deserves. A reported train with no reported time is only an estimate of when it comes. */
+fun FeedSource.of(train: Approach?): FeedSource =
+    if (this == FeedSource.LIVE && train?.timeEstimated == true) FeedSource.ESTIMATE else this
 
 data class ArrivalFeed(
     val source: FeedSource,

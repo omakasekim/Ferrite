@@ -5,6 +5,7 @@ import dev.omakasekim.ferrite.live.BoardFrame
 import dev.omakasekim.ferrite.live.BoardPath
 import dev.omakasekim.ferrite.live.FeedSource
 import dev.omakasekim.ferrite.live.Phase
+import dev.omakasekim.ferrite.live.of
 import dev.omakasekim.ferrite.ui.common.waitParts
 import dev.omakasekim.ferrite.ui.common.waitText
 
@@ -23,9 +24,10 @@ data class BoardDisplay(
     val noService: Boolean,
 ) {
     companion object {
-        fun of(frame: BoardFrame, path: BoardPath, source: FeedSource, englishOf: (String) -> String): BoardDisplay {
+        fun of(frame: BoardFrame, path: BoardPath, feedSource: FeedSource, englishOf: (String) -> String): BoardDisplay {
             // While the arrival color spreads or recedes, the page underneath already shows the following train.
             val focus = if (frame.atPlatform != null && frame.phase in setOf(Phase.ARRIVED, Phase.CLOSING)) frame.following else frame.focus
+            val source = feedSource.of(focus)
             val seconds = if (focus == null) 0 else frame.secondsToFocusOf(focus)
             val (value, unit) = waitParts(seconds, source)
             val previous = path.upstream.firstOrNull()?.name
@@ -50,6 +52,7 @@ data class BoardDisplay(
                         append("열차 ${focus.trainNumber}")
                         if (focus.express) append(" 급행")
                         if (focus.lastTrain) append(" 막차")
+                        if (focus.timeEstimated) append(" (시각 추정)")
                     })
                     source == FeedSource.ESTIMATE -> add("배차 간격 기준 추정")
                 }
@@ -108,8 +111,9 @@ fun spokenBoard(display: BoardDisplay, path: BoardPath, source: FeedSource, seco
     return "${path.here.name}, ${path.line.name}, $toward${display.destination}, $wait, $origin"
 }
 
-fun platformDisplayOf(frame: BoardFrame, path: BoardPath, nowMs: Long, source: FeedSource): PlatformDisplay? {
+fun platformDisplayOf(frame: BoardFrame, path: BoardPath, nowMs: Long, feedSource: FeedSource): PlatformDisplay? {
     val train = frame.atPlatform ?: return null
+    val source = feedSource.of(train)
     val closing = frame.platformPhase == Phase.CLOSING
     val estimated = source == FeedSource.ESTIMATE
     val headline = if (estimated) "도착 추정" else if (closing) "곧 출발" else "당역 도착"
@@ -125,7 +129,7 @@ fun platformDisplayOf(frame: BoardFrame, path: BoardPath, nowMs: Long, source: F
     val nextLine = buildString {
         append("다음 열차")
         next.trainNumber?.let { append(" $it") }
-        append(" · ${waitText(seconds, source)} 후")
+        append(" · ${waitText(seconds, feedSource.of(next))} 후")
     }
     return shown(nextLine)
 }

@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import dev.omakasekim.ferrite.airport.Flights
 import dev.omakasekim.ferrite.airport.Movement
 import dev.omakasekim.ferrite.bus.BusArrival
+import dev.omakasekim.ferrite.core.epochOfKst
 import dev.omakasekim.ferrite.data.TransitNetwork
 import dev.omakasekim.ferrite.live.Approach
 import dev.omakasekim.ferrite.live.ArrivalFeed
@@ -24,7 +25,9 @@ import dev.omakasekim.ferrite.ui.common.relativeLuminance
 import dev.omakasekim.ferrite.ui.common.statusLabel
 import dev.omakasekim.ferrite.ui.route.TripAlert
 import dev.omakasekim.ferrite.ui.route.TripMoment
+import dev.omakasekim.ferrite.ui.route.fareText
 import dev.omakasekim.ferrite.ui.route.tripMoment
+import dev.omakasekim.ferrite.ui.route.tripWarnings
 import dev.omakasekim.ferrite.ui.walk.walkCaution
 import dev.omakasekim.ferrite.walk.WalkProfile
 import dev.omakasekim.ferrite.walk.WalkRoute
@@ -180,5 +183,48 @@ class HonestScreenTest {
         for (section in listOf("cloud-backup", "device-transfer")) {
             assertTrue("<exclude domain=\"sharedpref\" />" in rules.substringAfter("<$section>").substringBefore("</$section>"), section)
         }
+    }
+
+    @Test
+    fun aReportedTrainWithNoReportedTimeIsShownAsAnEstimate() {
+        val train = Approach("4014", path.terminus.name, now + 40_000, timeEstimated = true)
+        val frame = BoardEngine(path).frame(ArrivalFeed(FeedSource.LIVE, listOf(train), now), now)
+        val shown = BoardDisplay.of(frame, path, FeedSource.LIVE) { "" }
+        assertEquals("분", shown.unit)
+        assertTrue("추정" in shown.pill, shown.pill)
+        val here = train.copy(arrivalAtMs = now - 3_000)
+        val standing = BoardEngine(path).frame(ArrivalFeed(FeedSource.LIVE, listOf(here), now), now)
+        assertEquals("도착 추정", platformDisplayOf(standing, path, now, FeedSource.LIVE)!!.headline)
+    }
+
+    @Test
+    fun aMissingFareIsSaidToBeUnknown() {
+        val known = trip()
+        assertTrue(fareText(known).endsWith("원"))
+        val shinbundang = RoutePlanner(network).journeys(network.named("강남")!!, network.named("판교")!!, RouteOptions(departAtMs = now)).first().trip
+        assertNull(shinbundang.fare)
+        assertTrue("요금 모름" in fareText(shinbundang) && "unknown" in fareText(shinbundang), fareText(shinbundang))
+        assertTrue("0원" !in fareText(shinbundang))
+    }
+
+    @Test
+    fun everyWarningIsInKoreanAndEnglish() {
+        val plain = trip().copy(outsideServiceHours = false, lastTrainNear = false, rareService = false)
+        val weekday = epochOfKst(2026, 12, 22, 12, 0, 0)
+        val christmas = epochOfKst(2026, 12, 25, 12, 0, 0)
+        assertTrue(tripWarnings(plain, weekday).isEmpty())
+        val all = listOf(
+            tripWarnings(plain.copy(outsideServiceHours = true), weekday),
+            tripWarnings(plain.copy(lastTrainNear = true), weekday),
+            tripWarnings(plain.copy(rareService = true), weekday),
+            tripWarnings(plain, christmas),
+        ).map { it.single() }
+        assertEquals(4, all.map { it.title }.toSet().size)
+        for (warning in all) {
+            val (korean, english) = warning.body.split("\n")
+            assertTrue(korean.any { it in '가'..'힣' } && english.none { it in '가'..'힣' }, warning.body)
+        }
+        // A plain Sunday is not a holiday.
+        assertTrue(tripWarnings(plain, epochOfKst(2026, 12, 20, 12, 0, 0)).isEmpty())
     }
 }

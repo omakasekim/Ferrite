@@ -104,8 +104,18 @@ object Flights {
                 counter = dto.chkinrange.ifBlank { dto.carousel },
                 exit = dto.exitnumber,
             )
-        }.sortedBy { it.estimated.ifBlank { it.scheduled } }
+        }.sortedBy(::boardMinute)
     }
+
+    /** Where a flight goes in the day's order. One delayed past midnight comes after the rest, not before them. */
+    private fun boardMinute(flight: Flight): Int {
+        val scheduled = minuteOf(flight.scheduled)
+        val expected = minuteOf(flight.estimated) ?: scheduled ?: return Int.MAX_VALUE
+        return if (scheduled != null && scheduled - expected > 12 * 60) expected + 24 * 60 else expected
+    }
+
+    private fun minuteOf(time: String): Int? =
+        time.takeIf { it.length == 4 }?.toIntOrNull()?.let { it / 100 * 60 + it % 100 }
 
     private fun rows(element: JsonElement): List<FlightDto> = when (element) {
         is JsonArray -> element.map { json.decodeFromJsonElement(FlightDto.serializer(), it) }

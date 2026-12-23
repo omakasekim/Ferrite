@@ -79,6 +79,7 @@ import dev.omakasekim.ferrite.live.LoadLevel
 import dev.omakasekim.ferrite.live.Phase
 import dev.omakasekim.ferrite.live.SeoulArrivals
 import dev.omakasekim.ferrite.live.ServiceEstimator
+import dev.omakasekim.ferrite.live.of
 import dev.omakasekim.ferrite.platform.LocalHost
 import dev.omakasekim.ferrite.platform.LocalReduceMotion
 import dev.omakasekim.ferrite.ui.common.AppIcon
@@ -207,7 +208,7 @@ fun BoardScreen(station: Station, initialLine: Line?, demo: Boolean, onBack: () 
         demoFeed?.at(time) ?: liveFeed?.takeIf { time - it.atMs < REPORT_LIFETIME_MS } ?: ServiceEstimator.next(path, time)
     }
     val frameOf: () -> BoardFrame = { engine.frame(feedAt(now.longValue), now.longValue) }
-    val source by remember(path, demoFeed) { derivedStateOf { feedAt(now.longValue).source } }
+    val source by remember(path, demoFeed) { derivedStateOf { frameOf().let { feedAt(now.longValue).source.of(it.atPlatform ?: it.focus) } } }
     val secondTick by remember { derivedStateOf { now.longValue / 1000 } }
     val time = remember(secondTick) { kstOf(secondTick * 1000) }
 

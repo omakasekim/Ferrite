@@ -99,6 +99,8 @@ object WalkService {
             }
             WalkStep(kind, label, meters, at)
         }
+        // The service only prefers ways without steps. Someone in a wheelchair needs one that has none.
+        if (profile == WalkProfile.STEP_FREE && stairs > 0) throw RuntimeException("계단이 있는 경로")
         return WalkRoute(
             profile = profile,
             points = points,

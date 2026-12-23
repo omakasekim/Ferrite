@@ -14,6 +14,17 @@ object ServiceEstimator {
     const val FIRST_MINUTE = 5 * 60 + 30
     const val LAST_MINUTE = 24 * 60 + 30
 
+    /** At weekends and on holidays the last trains leave earlier. */
+    const val LAST_MINUTE_WEEKEND = 24 * 60
+
+    /** When the last trains have usually reached the end of their lines. */
+    const val END_MINUTE = 25 * 60
+    const val END_MINUTE_WEEKEND = 24 * 60
+
+    fun lastMinute(weekday: Int): Int = if (weekday >= 5) LAST_MINUTE_WEEKEND else LAST_MINUTE
+
+    fun endMinute(weekday: Int): Int = if (weekday >= 5) END_MINUTE_WEEKEND else END_MINUTE
+
     /** Peak, off-peak and weekend intervals in minutes. */
     private val INTERVALS = mapOf(
         "S1" to Triple(4, 8, 9), "S2" to Triple(3, 6, 6), "S3" to Triple(4, 7, 8), "S4" to Triple(3, 6, 7),
@@ -45,10 +56,11 @@ object ServiceEstimator {
         val now = kstOf(nowMs)
         val startOfDay = nowMs - serviceSeconds(now) * 1000L
         val trains = ArrayList<Approach>()
-        var departure = FIRST_MINUTE
+        val weekday = now.serviceWeekday
         // Trains that already left the far end of the line can still be on the way here.
         val travelMinutes = path.secondsFromOrigin / 60.0
-        while (departure <= LAST_MINUTE && trains.size < count) {
+        var departure = firstDeparture(path, weekday)
+        while (departure <= lastMinute(weekday) && departure + travelMinutes <= endMinute(weekday) && trains.size < count) {
             val arrivalSeconds = departure * 60L + path.secondsFromOrigin
             val arrivalAt = startOfDay + arrivalSeconds * 1000L
             if (arrivalAt + BoardEngine.DWELL_MS > nowMs) {
@@ -58,17 +70,32 @@ object ServiceEstimator {
                     arrivalAtMs = arrivalAt,
                 )
             }
-            departure += intervalMinutes(path.line.id, now.serviceWeekday, (departure + travelMinutes).toInt())
+            departure += intervalMinutes(path.line.id, weekday, (departure + travelMinutes).toInt())
         }
         // The last train of the night has gone, so the next one is the first of tomorrow.
         if (trains.isEmpty()) {
+            val tomorrow = kstOf(startOfDay + (1440 + 12 * 60) * 60_000L).serviceWeekday
             trains += Approach(
                 trainNumber = null,
                 destination = path.terminus.name,
-                arrivalAtMs = startOfDay + (1440 + FIRST_MINUTE) * 60_000L + path.secondsFromOrigin * 1000L,
+                arrivalAtMs = startOfDay + (1440 + firstDeparture(path, tomorrow)) * 60_000L + path.secondsFromOrigin * 1000L,
             )
         }
         return ArrivalFeed(FeedSource.ESTIMATE, trains, nowMs)
+    }
+
+    /**
+     * When the train that is first at this station would have left the far end. In the morning trains start from depots
+     * all along a line, so a station far down it does not wait for one to come the whole way.
+     */
+    private fun firstDeparture(path: BoardPath, weekday: Int): Int {
+        val travelMinutes = path.secondsFromOrigin / 60.0
+        var departure = FIRST_MINUTE
+        while (true) {
+            val earlier = departure - intervalMinutes(path.line.id, weekday, FIRST_MINUTE)
+            if (earlier + travelMinutes < FIRST_MINUTE) return departure
+            departure = earlier
+        }
     }
 
     private fun serviceSeconds(time: KstTime): Long =

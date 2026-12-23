@@ -129,6 +129,7 @@ fun WalkScreen(toStation: Station? = null, fromStation: Station? = null, fromSpo
     var graph by remember { mutableStateOf<WalkGraph?>(null) }
     var loading by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var tries by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
         if (from == null) host.currentLocation()?.let { from = Spot.Here(it) }
@@ -136,7 +137,7 @@ fun WalkScreen(toStation: Station? = null, fromStation: Station? = null, fromSpo
 
     var routes by remember { mutableStateOf<Map<WalkProfile, WalkRoute?>>(emptyMap()) }
 
-    LaunchedEffect(from, to) {
+    LaunchedEffect(from, to, tries) {
         graph = null
         routes = emptyMap()
         problem = null
@@ -305,7 +306,7 @@ fun WalkScreen(toStation: Station? = null, fromStation: Station? = null, fromSpo
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Label("길을 찾는 중", size = 14.sp, weight = FontWeight.Bold, color = Palette.TextSoft)
             }
-            problem != null -> Box(Modifier.padding(14.dp)) { NoticeCard("길을 찾지 못했습니다", problem!!) }
+            problem != null -> Box(Modifier.padding(14.dp)) { NoticeCard("길을 찾지 못했습니다", problem!!, action = "다시 시도", onAction = { tries++ }) }
             routes.isNotEmpty() && routes[profile] == null -> {
                 ProfileChips(profile, routes) { profile = it }
                 Box(Modifier.padding(14.dp)) {

@@ -11,6 +11,8 @@ import re
 import sys
 from collections import defaultdict
 
+from network_corrections import correct
+
 # The loop at the far end of Line 6 only runs one way.
 ONE_WAY = {"S6": [("응암", "역촌"), ("역촌", "불광"), ("불광", "독바위"), ("독바위", "연신내"), ("연신내", "구산"), ("구산", "응암")]}
 
@@ -114,7 +116,7 @@ def main(lines_path, layout_path, transfers_path, congestion_path, out_dir):
 
     runs = {region: [{"lines": c["lines"], "stations": c["stations"], "path": [v for p in c["path"] for v in p]} for c in r["chains"]] for region, r in layout.items()}
     regions = [{"id": k, "name": data["regions"][k], "w": layout[k]["width"], "h": layout[k]["height"]} for k in layout]
-    network = {"regions": regions, "lines": out_lines, "stations": out_stations, "runs": runs, "transfers": transfers}
+    network = correct({"regions": regions, "lines": out_lines, "stations": out_stations, "runs": runs, "transfers": transfers})
     json.dump(network, open(f"{out_dir}/network.json", "w"), ensure_ascii=False, separators=(",", ":"))
 
     # Average load by half hour, from the operator's published statistics.

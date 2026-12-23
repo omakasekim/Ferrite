@@ -53,6 +53,7 @@ private data class LegDto(
     val duration: Int = 0,
     val routeColor: String? = null,
     val realTime: Boolean = false,
+    val cancelled: Boolean = false,
     val from: PlaceDto = PlaceDto(),
     val to: PlaceDto = PlaceDto(),
     val legGeometry: GeometryDto = GeometryDto(),
@@ -86,11 +87,12 @@ object WorldTransit {
     }
 
     /**
-     * Itineraries from the service's answer. One with a time that cannot be read is left out rather than failing the
+     * Itineraries from the service's answer. One with a cancelled leg, or a time that cannot be read is left out rather than failing the
      * whole answer, and a leg whose shape is damaged keeps the part that could be read.
      */
     fun parse(text: String): List<WorldTrip> =
         json.decodeFromString(PlanDto.serializer(), text).itineraries.mapNotNull { it ->
+            if (it.legs.any { leg -> leg.cancelled }) return@mapNotNull null
             val startMs = runCatching { Instant.parse(it.startTime).toEpochMilliseconds() }.getOrNull() ?: return@mapNotNull null
             val endMs = runCatching { Instant.parse(it.endTime).toEpochMilliseconds() }.getOrNull() ?: return@mapNotNull null
             if (endMs < startMs) return@mapNotNull null

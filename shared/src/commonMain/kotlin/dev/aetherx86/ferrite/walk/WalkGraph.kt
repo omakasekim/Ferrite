@@ -287,7 +287,7 @@ class WalkGraph(val nodes: List<WalkNode>, val ways: List<MapWay>, val exits: Li
 /** What a walker wants from a route. */
 enum class WalkProfile(val label: String, val hint: String) {
     FASTEST("가장 빠른 길", "계단과 골목도 지나갑니다"),
-    STEP_FREE("계단 없는 길", "유모차, 휠체어, 큰 짐"),
+    STEP_FREE("계단 없는 길", "지도에 기록된 계단만 피합니다. 경사와 턱은 확인하세요"),
     BRIGHT("밝은 큰길", "밤길에 좋은 조명과 큰길 위주"),
 }
 
@@ -310,6 +310,9 @@ class WalkRoute(
 /** Finds a walking route on the device, so changing what you prefer costs no network request. */
 object WalkRouter {
     private const val WALK_SPEED = 1.2 // Metres a second, the figure the transit operators measure with.
+
+    /** A lit main road: 0.9 for the road and 0.9 for the light. */
+    private const val BRIGHT_BEST_FACTOR = 0.81
     private const val STAIRS_SPEED = 0.55
     private const val SIGNAL_WAIT_SECONDS = 28.0
     private const val CROSSING_WAIT_SECONDS = 6.0
@@ -327,8 +330,10 @@ object WalkRouter {
         val parentNode = IntArray(n) { -1 }
         val parentEdge = arrayOfNulls<WalkEdge>(n)
         val heap = NodeHeap(n)
+        // The least a metre can cost, or the search would settle on a way before seeing a better one.
+        val fastest = WALK_SPEED / (if (profile == WalkProfile.BRIGHT) BRIGHT_BEST_FACTOR else 1.0)
         best[start] = 0.0
-        heap.push(start, distanceMeters(nodes[start].position, goalPosition) / WALK_SPEED)
+        heap.push(start, distanceMeters(nodes[start].position, goalPosition) / fastest)
         var reached = goal
         var closest = start
         var closestMeters = distanceMeters(nodes[start].position, goalPosition)
@@ -354,7 +359,7 @@ object WalkRouter {
                     best[edge.to] = total
                     parentNode[edge.to] = current
                     parentEdge[edge.to] = edge
-                    heap.push(edge.to, total + distanceMeters(nodes[edge.to].position, goalPosition) / WALK_SPEED)
+                    heap.push(edge.to, total + distanceMeters(nodes[edge.to].position, goalPosition) / fastest)
                 }
             }
         }

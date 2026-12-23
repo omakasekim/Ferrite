@@ -36,7 +36,7 @@ class BoardPath(
         fun build(network: TransitNetwork, line: Line, here: Station, next: Station?): BoardPath {
             val down = walk(network, line.id, here.id, next?.id)
             // Going backwards: start from any neighbour that is not where the train goes next.
-            val from = network.neighbours(line.id, here.id).filter { it.id != next?.id }
+            val from = network.neighbours(line.id, here.id).filter { it.id != next?.id && (next == null || network.runsThrough(line.id, it.id, here.id, next.id)) }
             val upstreamStart = from.maxByOrNull { walk(network, line.id, here.id, it.id).stations.size }
             val up = walk(network, line.id, here.id, upstreamStart?.id)
             return BoardPath(
@@ -70,7 +70,7 @@ class BoardPath(
                 seconds += network.secondsBetween(lineId, previous, current)
                     ?: network.secondsBetween(lineId, current, previous)
                     ?: DEFAULT_HOP_SECONDS
-                val onward = network.neighbours(lineId, current).filter { it.id !in seen }
+                val onward = network.neighbours(lineId, current).filter { it.id !in seen && network.runsThrough(lineId, previous, current, it.id) }
                 val chosen = when (onward.size) {
                     0 -> break
                     1 -> onward[0]

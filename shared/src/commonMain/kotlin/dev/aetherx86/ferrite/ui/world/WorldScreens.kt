@@ -99,12 +99,13 @@ fun WorldTransitScreen(initialFrom: NamedSpot? = null, initialTo: NamedSpot? = n
     var editing by remember { mutableStateOf<Int?>(null) }
     var trips by remember { mutableStateOf<List<WorldTrip>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var tries by remember { mutableStateOf(0) }
     var choice by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
         if (from == null && host.locationAllowed()) host.currentLocation()?.let { from = NamedSpot("내 위치", it) }
     }
-    LaunchedEffect(from, to) {
+    LaunchedEffect(from, to, tries) {
         trips = null
         problem = null
         choice = 0
@@ -138,7 +139,7 @@ fun WorldTransitScreen(initialFrom: NamedSpot? = null, initialTo: NamedSpot? = n
             from == null || to == null -> Box(Modifier.padding(14.dp)) {
                 NoticeCard("어느 도시든 찾아보세요", "시간표를 공개한 도시라면 버스, 지하철, 열차 경로를 찾습니다. 장소 이름은 영어로 검색해도 됩니다.")
             }
-            problem != null -> Box(Modifier.padding(14.dp)) { NoticeCard("경로를 찾지 못했습니다", problem!!) }
+            problem != null -> Box(Modifier.padding(14.dp)) { NoticeCard("경로를 찾지 못했습니다", problem!!, action = "다시 시도", onAction = { tries++ }) }
             list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Label("경로를 찾는 중", size = 14.sp, weight = FontWeight.Bold, color = Palette.TextSoft)
             }

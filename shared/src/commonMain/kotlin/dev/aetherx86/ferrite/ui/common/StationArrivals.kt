@@ -67,7 +67,8 @@ fun StationArrivals(station: Station, maxLines: Int = 3, onLine: (Line) -> Unit)
             }
             val liveTrains = (if (now - rowsAt < REPORT_LIFETIME_MS) reported else emptyList())
                 .filter { it.arrivalAtMs >= now - 5000 }
-            val live = liveTrains.isNotEmpty()
+            // A train the operator places but does not time is shown with an estimated time.
+            val live = liveTrains.firstOrNull()?.timeEstimated == false
             val train = liveTrains.firstOrNull() ?: ServiceEstimator.next(path, now, 1).trains.firstOrNull()
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 LineMark(line, 18.dp)
