@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.5.0] - 2026-12-24
+
+The theme of this release: an estimate never looks like a fact.
+
+### Trips
+- Run times on the airport railroad, GTX-A, Sinbundang, Daegyeong and Gyooeseon lines were far too short and now follow the published ones: Seoul Station to Incheon Airport Terminal 2 takes 66 minutes, not 41.
+- The planner no longer rides through a branch where riders have to change trains.
+- Trips include the wait for the first train, follow the Sunday timetable on public holidays, and warn about the last train and about lines that run rarely.
+- Fares: the Uijeongbu line adds 200 won. No fare is shown for the Sinbundang, GTX-A and Gyooeseon lines and the airport section, which have fare tables of their own; the screen says why.
+- Step-free routes no longer contain steps.
+- World trips that the operator cancelled are left out.
+- Saved trips that this version cannot read are kept aside instead of being overwritten.
+
+### Live information
+- Estimated trains are marked `추정`, count in minutes, make no sound and are never announced as arrived.
+- Late, damaged or refused answers are never shown as facts. Old reports count from when they were made, a refused bus request no longer reads as "no buses", and a flight without a status no longer reads `정시`.
+- Old bus arrivals are marked `지난 정보` and removed after two minutes. Old positions are no longer shown as the current one.
+- Station names are matched exactly: 수원시청 is no longer taken for 수원.
+
+### App
+- The get-off alert survives changing tabs, vibrates, and says so when a stop was missed.
+- Sounds respect silent mode.
+- Trip warnings are in Korean and English. Screen reader labels, better contrast, larger buttons, reduced motion, and retry buttons on failed routes.
+
+### Privacy
+- API keys no longer appear in error messages, and Android no longer copies them in backups or to a new phone. Backups of an iPhone still include them.
+
 ## [0.4.1] - 2026-12-22
 
 - Arrive-by plans (`RoutePlanner.arriveBy`) are now always the trip the planner gives when leaving at the stated departure, and always arrive by the deadline. Before, the refinement could stop one step short and pair a departure with a trip worked out for another departure: on the shipped network, 4 of 210 sampled plans did not match a fresh plan at their departure (one of them for a trip no longer on offer at that time), and 2 of those would arrive after the deadline. A plan that cannot be made to fit is left out. A test on the shipped network now checks this.

@@ -212,6 +212,13 @@ If Xcode cannot find a JDK, set `JAVA_HOME` in the scheme's environment or in `~
 
 The output in `shared/build/dist/wasmJs/productionExecutable` can go on any static host. Adding `?station=삼각지&line=S4`, `?tab=map` or `?walkFrom=왕십리&walkTo=뚝섬`, `?driveFrom=왕십리&driveTo=강남` or `?trip=서울역,강남,잠실` opens that screen directly.
 
+## New in 0.5.0
+
+- **Estimates never look like facts**: estimated trains are marked, silent and never announced as arrived; old arrivals and positions are marked or removed; a refused request says so.
+- **Trips the way trains run**: published run times on five lines (Seoul Station to Incheon Airport Terminal 2 takes 66 minutes, not 41), changes at branches, the first wait, public holidays, and warnings about the last train and rare service.
+- **Fares are right or not given**: lines with fare tables of their own show the reason instead of a number.
+- **Get-off alert** that survives changing tabs, vibrates, and admits a missed stop.
+
 ## Fixed in 0.4.1
 
 - `RoutePlanner.arriveBy` returns only plans that arrive by the deadline when leaving at the departure they give.

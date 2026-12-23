@@ -1,5 +1,5 @@
 package dev.omakasekim.ferrite
 
 object BuildInfo {
-    const val VERSION = "0.4.1"
+    const val VERSION = "0.5.0"
 }

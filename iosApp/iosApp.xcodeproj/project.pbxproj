@@ -192,7 +192,7 @@
 				INFOPLIST_FILE = iosApp/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Ferrite;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 0.4.1;
+				MARKETING_VERSION = 0.5.0;
 				OTHER_LDFLAGS = ("$(inherited)", "-framework", Shared);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.omakasekim.ferrite;
 				PRODUCT_NAME = Ferrite;
@@ -211,7 +211,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = iosApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 0.4.1;
+				MARKETING_VERSION = 0.5.0;
 				OTHER_LDFLAGS = ("$(inherited)", "-framework", Shared);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.omakasekim.ferrite;
 				PRODUCT_NAME = Ferrite;
