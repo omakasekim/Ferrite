@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.1] - 2026-12-24
+
+- The digits of the countdown are no longer cut off at the bottom.
+- Web edition: the loading note is removed once the app draws. It stayed on the page before.
+
 ## [0.5.0] - 2026-12-24
 
 The theme of this release: an estimate never looks like a fact.

@@ -24,9 +24,16 @@
       if (note) note.textContent = '불러오지 못했습니다. 연결을 확인하고 새로 고치거나 최신 브라우저로 열어 주세요. Could not load. Check the connection, or try a current browser.';
     }
     window.addEventListener('unhandledrejection', failed);
-    new MutationObserver(function (_, o) {
-      if (document.querySelector('#app canvas')) { document.getElementById('loading').remove(); o.disconnect(); }
-    }).observe(document.getElementById('app'), { childList: true, subtree: true });
+    // Compose draws into a canvas inside a shadow root, which neither selectors nor observers of the page can see.
+    function drawn(root) {
+      if (root.querySelector('canvas')) return true;
+      return Array.prototype.some.call(root.querySelectorAll('*'), function (el) { return el.shadowRoot && drawn(el.shadowRoot); });
+    }
+    var waiting = setInterval(function () {
+      if (!drawn(document)) return;
+      clearInterval(waiting);
+      document.getElementById('loading').remove();
+    }, 100);
   </script>
   <script src="ferrite.js" onerror="failed()"></script>
 </body>

@@ -3,6 +3,7 @@ package dev.omakasekim.ferrite.ui.board
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -189,9 +190,11 @@ fun Countdown(value: String, unit: String, urgent: Boolean, dims: BoardDims, sch
         AnimatedContent(
             targetState = value,
             transitionSpec = {
-                if (still) EnterTransition.None togetherWith ExitTransition.None
+                val change = if (still) EnterTransition.None togetherWith ExitTransition.None
                 else (slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(200))) togetherWith
                     (slideOutVertically(tween(220)) { -it / 5 } + fadeOut(tween(180)))
+                // The digits are taller than their tight line, so clipping to it would cut them off.
+                change using SizeTransform(clip = false)
             },
             contentAlignment = Alignment.BottomEnd,
             label = "countdown",
@@ -201,6 +204,7 @@ fun Countdown(value: String, unit: String, urgent: Boolean, dims: BoardDims, sch
                 style = textStyle(fonts.sans, dims.t(numberSize), FontWeight.Black, if (urgent) scheme.accent else scheme.text, tight = true, tracking = dims.t(numberSize * -0.03f)),
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Visible,
             )
         }
         Spacer(Modifier.width(dims.d(if (landscape) 6f else 3f)))
