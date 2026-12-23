@@ -55,7 +55,8 @@ data class BoardDisplay(
                 }
             }.joinToString(" • ")
             return BoardDisplay(
-                pill = pill,
+                // The small tag further down is easy to miss next to a number this large.
+                pill = if (source == FeedSource.DEMO) "시연 · $pill" else pill,
                 cornerLabel = corner,
                 destination = focus?.destination?.let { "${it}행" } ?: "${path.terminus.name}행",
                 detail = detail,
@@ -118,7 +119,7 @@ fun platformDisplayOf(frame: BoardFrame, path: BoardPath, nowMs: Long, source: F
         else -> listOf("안전선 뒤로", "물러서 주세요")
     }
     fun shown(nextLine: String) =
-        PlatformDisplay("${train.destination}행", train.trainNumber, closing, nextLine, train.arrivalAtMs, headline, notice, estimated)
+        PlatformDisplay("${train.destination}행", train.trainNumber?.let { if (source == FeedSource.DEMO) "시연 $it" else it }, closing, nextLine, train.arrivalAtMs, headline, notice, estimated)
     val next = frame.following ?: return shown("")
     val seconds = ((next.arrivalAtMs - nowMs) / 1000).toInt().coerceAtLeast(0)
     val nextLine = buildString {

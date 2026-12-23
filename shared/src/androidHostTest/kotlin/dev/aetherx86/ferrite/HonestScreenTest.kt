@@ -57,6 +57,7 @@ class HonestScreenTest {
             assertTrue("진입" !in shown.pill && "접근" !in shown.pill && "출발" !in shown.pill, shown.pill)
         }
         assertEquals("열차 진입 중", display(FeedSource.LIVE, 3).pill)
+        assertEquals("시연 · 열차 진입 중", display(FeedSource.DEMO, 3).pill)
     }
 
     @Test
