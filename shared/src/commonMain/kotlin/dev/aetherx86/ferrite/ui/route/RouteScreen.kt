@@ -214,7 +214,18 @@ private fun RailPlanner(initialFrom: Station?, initialTo: Station?, onBoard: (St
             if (trip.outsideServiceHours) {
                 item {
                     Spacer(Modifier.height(8.dp))
-                    NoticeCard("열차가 다니지 않을 수 있습니다", "출발이나 환승 시각이 평소 운행 시간 밖입니다. 첫차와 막차 시각을 확인해 주세요.")
+                    NoticeCard("열차가 다니지 않을 수 있습니다", "출발, 환승이나 도착 시각이 평소 운행 시간 밖입니다. 첫차와 막차 시각을 확인해 주세요.")
+                }
+            } else if (trip.lastTrainNear) {
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    NoticeCard("막차 시각을 확인해 주세요", "이 앱에는 역별 막차 시간표가 없습니다. 환승할 열차가 이미 끊겼을 수 있습니다.")
+                }
+            }
+            if (trip.rareService) {
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    NoticeCard("열차가 드문 구간이 있습니다", "하루 몇 번이나 한 시간에 한 번쯤만 다니는 구간을 지납니다. 기다리는 시간이 훨씬 길 수 있으니 시간표를 확인해 주세요.")
                 }
             }
             item { Spacer(Modifier.height(8.dp)) }
@@ -236,7 +247,7 @@ private fun RailPlanner(initialFrom: Station?, initialTo: Station?, onBoard: (St
                         Row(Modifier.padding(start = 22.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             AppIcon(Icon.WALK, Palette.TextDim, size = 16.dp)
                             Spacer(Modifier.width(6.dp))
-                            Label("${transfer.toLine.name}(으)로 환승, 걷는 시간 ${formatDuration(transfer.seconds)}, 기다림 약 ${formatDuration(transfer.waitSeconds)}", size = 13.sp, color = Palette.TextSoft, maxLines = 2)
+                            Label("${transfer.toLine.name}${if (transfer.sameLine) " 다른 열차" else "(으)"}로 환승, 걷는 시간 ${formatDuration(transfer.seconds)}${if (transfer.measured) "" else "(측정값 없음, 추정)"}, 기다림 약 ${formatDuration(transfer.waitSeconds)}", size = 13.sp, color = Palette.TextSoft, maxLines = 2)
                         }
                     }
                 }
@@ -254,7 +265,7 @@ private fun formatDuration(seconds: Int): String {
 private fun shareText(trip: Trip, departAtMs: Long?): String {
     val arrive = kstOf((departAtMs ?: nowMillis()) + trip.seconds * 1000L)
     val path = trip.legs.joinToString(" > ") { "${it.line.name} ${it.from.name}-${it.to.name}" }
-    return "${trip.legs.first().from.name}역에서 ${trip.legs.last().to.name}역까지 ${formatDuration(trip.seconds)}, ${two(arrive.hour)}:${two(arrive.minute)} 도착 예상\n$path"
+    return "${trip.legs.first().from.name}역에서 ${trip.legs.last().to.name}역까지 ${formatDuration(trip.seconds)}, ${if (trip.outsideServiceHours) "운행 시간 확인 필요" else "${two(arrive.hour)}:${two(arrive.minute)} 도착 예상"}\n$path"
 }
 
 @Composable
@@ -288,13 +299,15 @@ private fun TripSummary(trip: Trip, departAtMs: Long?) {
             }
             Label("분", size = 17.sp, weight = FontWeight.Bold, color = Palette.Accent)
             Spacer(Modifier.weight(1f))
-            Label("${two(arrive.hour)}:${two(arrive.minute)} 도착 예상", size = 13.sp, weight = FontWeight.Bold)
+            // With no train to catch there is no arrival to promise.
+            Label(if (trip.outsideServiceHours) "운행 시간 확인 필요" else "${two(arrive.hour)}:${two(arrive.minute)} 도착 예상", size = 13.sp, weight = FontWeight.Bold)
         }
         Spacer(Modifier.height(4.dp))
         val details = listOfNotNull(
             "환승 ${trip.transferCount}회",
             "${(trip.meters / 100).toInt() / 10.0}km",
-            trip.fare?.let { "약 ${formatWon(it)}원" },
+            trip.fare?.let { "약 ${formatWon(it)}원" } ?: trip.fareNote,
+            if (trip.firstWaitSeconds > 0) "첫 열차 기다림 약 ${formatDuration(trip.firstWaitSeconds)} 포함" else null,
         ).joinToString(" \u00B7 ")
         Label(details, size = 12.sp, color = Palette.TextDim, maxLines = 2)
         Spacer(Modifier.height(12.dp))
@@ -379,7 +392,7 @@ private fun TripTracker(trip: Trip, startedAt: Long) {
     LaunchedEffect(startedAt) {
         while (true) {
             now = nowMillis()
-            var cursor = 0
+            var cursor = trip.firstWaitSeconds
             trip.legs.forEachIndexed { index, leg ->
                 cursor += leg.seconds
                 val elapsed = ((now - startedAt) / 1000).toInt()
@@ -390,7 +403,7 @@ private fun TripTracker(trip: Trip, startedAt: Long) {
         }
     }
     val elapsed = ((now - startedAt) / 1000).toInt()
-    var cursor = 0
+    var cursor = trip.firstWaitSeconds
     var message = "도착했습니다"
     for ((index, leg) in trip.legs.withIndex()) {
         val end = cursor + leg.seconds

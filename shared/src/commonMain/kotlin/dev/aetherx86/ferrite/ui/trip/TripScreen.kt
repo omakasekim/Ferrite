@@ -162,7 +162,7 @@ fun TripScreen(requested: List<Station> = emptyList()) {
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Label(item.stop.name, size = 15.sp, weight = FontWeight.Bold)
-                            Label("${clock(item.arriveMinute)} 도착 · ${clock(item.leaveMinute)} 출발", size = 12.sp, color = Palette.TextDim)
+                            Label(if (item.timeKnown) "${clock(item.arriveMinute)} 도착 · ${clock(item.leaveMinute)} 출발" else "이동 시간을 몰라 도착 시각을 정할 수 없습니다", size = 12.sp, color = Palette.TextDim)
                         }
                         Label("삭제", size = 12.sp, weight = FontWeight.Bold, color = Palette.TextDim, modifier = Modifier.clickable { update(day.copy(stops = day.stops.filterIndexed { i, _ -> i != index })) }.padding(6.dp))
                     }
@@ -183,7 +183,7 @@ fun TripScreen(requested: List<Station> = emptyList()) {
                 val total = day.stops.sumOf { it.cost }
                 if (day.stops.isNotEmpty()) {
                     val end = timed.lastOrNull()?.leaveMinute ?: day.startMinute
-                    Label("${clock(day.startMinute)} 시작 · ${clock(end)} 끝 · 합계 ${won(total)}원", size = 14.sp, weight = FontWeight.Bold)
+                    Label("${clock(day.startMinute)} 시작 · ${if (timed.all { it.timeKnown }) "${clock(end)} 끝" else "끝나는 시각 모름"} · 합계 ${won(total)}원", size = 14.sp, weight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

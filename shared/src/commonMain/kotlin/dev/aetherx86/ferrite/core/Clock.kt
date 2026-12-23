@@ -26,7 +26,13 @@ data class KstTime(
 
     /** Trains after midnight belong to the service day that started before it. */
     val serviceMinute: Int get() = if (hour < 3) minuteOfDay + 1440 else minuteOfDay
-    val serviceWeekday: Int get() = if (hour < 3) (weekday + 6) % 7 else weekday
+
+    /** The kind of day trains run by: Monday is 0, and a public holiday counts as a Sunday, which is 6. */
+    val serviceWeekday: Int
+        get() {
+            val before = if (hour < 3) 1 else 0
+            return if (Holidays.isHoliday(daysFromCivil(year, month, day) - before)) 6 else (weekday + 7 - before) % 7
+        }
 }
 
 fun kstOf(epochMillis: Long): KstTime {
@@ -42,7 +48,7 @@ fun kstOf(epochMillis: Long): KstTime {
         hour = secondOfDay / 3600,
         minute = secondOfDay / 60 % 60,
         second = secondOfDay % 60,
-        weekday = (((days + 3) % 7 + 7) % 7).toInt(),
+        weekday = weekdayOf(days),
     )
 }
 
@@ -80,7 +86,10 @@ private fun civilFromDays(z0: Long): Triple<Int, Int, Int> {
     return Triple(y, m, d)
 }
 
-private fun daysFromCivil(y0: Int, m: Int, d: Int): Long {
+/** Monday is 0, for days since 1 January 1970. */
+internal fun weekdayOf(epochDay: Long): Int = (((epochDay + 3) % 7 + 7) % 7).toInt()
+
+internal fun daysFromCivil(y0: Int, m: Int, d: Int): Long {
     val y = (if (m <= 2) y0 - 1 else y0).toLong()
     val era = floorDiv(y, 400)
     val yoe = y - era * 400

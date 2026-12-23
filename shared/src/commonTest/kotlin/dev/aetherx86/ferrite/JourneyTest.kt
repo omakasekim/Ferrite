@@ -126,10 +126,12 @@ class JourneyTest {
         // Reaching line 6 at 08:07 on a Tuesday, it runs every 5 minutes. At noon, every 8.
         val rush = planner.pareto(from, to, RouteOptions(departAtMs = epochOfKst(2026, 11, 3, 8, 0, 0))).single()
         assertEquals(150, rush.transfers.single().waitSeconds)
-        assertEquals(240 + 200 + 150 + 100, rush.seconds)
+        // The wait for the first train counts too: line 4 runs every 3 minutes in the rush and every 6 at noon.
+        assertEquals(90, rush.firstWaitSeconds)
+        assertEquals(90 + 240 + 200 + 150 + 100, rush.seconds)
         val noon = planner.pareto(from, to, RouteOptions(departAtMs = epochOfKst(2026, 11, 3, 12, 0, 0))).single()
         assertEquals(240, noon.transfers.single().waitSeconds)
-        assertEquals(240 + 200 + 240 + 100, noon.seconds)
+        assertEquals(180 + 240 + 200 + 240 + 100, noon.seconds)
         assertFalse(noon.outsideServiceHours)
     }
 
@@ -162,7 +164,8 @@ class JourneyTest {
     fun legsAndChangesAddUpToTheTotal() {
         val planner = RoutePlanner(three)
         for (trip in planner.pareto(three.station(1)!!, three.station(6)!!, RouteOptions(departAtMs = epochOfKst(2026, 11, 3, 18, 30, 0)))) {
-            assertEquals(trip.seconds, trip.legs.sumOf { it.seconds } + trip.transfers.sumOf { it.seconds + it.waitSeconds })
+            assertTrue(trip.firstWaitSeconds > 0)
+            assertEquals(trip.seconds, trip.firstWaitSeconds + trip.legs.sumOf { it.seconds } + trip.transfers.sumOf { it.seconds + it.waitSeconds })
             assertEquals(trip.legs.size, trip.transfers.size + 1)
             trip.legs.zipWithNext().forEachIndexed { i, (a, b) ->
                 assertEquals(a.to.id, b.from.id)

@@ -45,6 +45,7 @@ data class BoardDisplay(
                         append("열차 ${focus.trainNumber}")
                         if (focus.express) append(" 급행")
                         if (focus.lastTrain) append(" 막차")
+                        if (focus.timeEstimated) append(" (시각 추정)")
                     })
                     source == FeedSource.ESTIMATE -> add("배차 간격 기준 추정")
                 }

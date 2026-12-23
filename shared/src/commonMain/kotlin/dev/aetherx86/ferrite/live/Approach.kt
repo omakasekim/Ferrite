@@ -20,6 +20,8 @@ data class Approach(
     val arrivalAtMs: Long,
     val express: Boolean = false,
     val lastTrain: Boolean = false,
+    /** The operator said where this train is but not when it comes, so [arrivalAtMs] is worked out from the distance. */
+    val timeEstimated: Boolean = false,
 )
 
 data class ArrivalFeed(
