@@ -44,6 +44,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,6 +60,7 @@ import dev.omakasekim.ferrite.data.Station
 import dev.omakasekim.ferrite.map.BaseMap
 import dev.omakasekim.ferrite.map.MapPois
 import dev.omakasekim.ferrite.platform.LocalHost
+import dev.omakasekim.ferrite.platform.LocalReduceMotion
 import dev.omakasekim.ferrite.ui.common.AppIcon
 import dev.omakasekim.ferrite.ui.common.Chip
 import dev.omakasekim.ferrite.ui.common.Icon
@@ -190,7 +194,7 @@ fun WalkScreen(toStation: Station? = null, fromStation: Station? = null, fromSpo
                         searchProblem = null
                         scope.launch {
                             try {
-                                places = withContext(Dispatchers.Default) { PlaceSearch.search(query) }
+                                places = withContext(Dispatchers.Default) { PlaceSearch.search(query) }.distinctBy { it.name to it.position.lat }
                                 if (places.isEmpty()) searchProblem = "찾는 장소가 없습니다"
                             } catch (e: CancellationException) {
                                 throw e
@@ -208,14 +212,16 @@ fun WalkScreen(toStation: Station? = null, fromStation: Station? = null, fromSpo
                         item {
                             PickRow(Icon.TARGET, "내 위치", "지금 있는 곳에서 출발") {
                                 scope.launch {
-                                    host.currentLocation()?.let { from = Spot.Here(it); editing = null }
+                                    val at = host.currentLocation()
+                                    if (at != null) { from = Spot.Here(at); editing = null } else searchProblem = "위치를 알 수 없습니다. 위치 권한과 위치 기능이 켜져 있는지 확인해 주세요."
                                 }
                             }
                         }
                     } else if (query.isBlank()) {
                         item {
                             PickRow(Icon.FLAG, if (safetyLoading) "찾는 중" else "가까운 경찰서, 병원, 소방서", "급할 때 바로 걸어갈 곳") {
-                                val origin = from?.position ?: return@PickRow
+                                val origin = from?.position
+                                if (origin == null) { searchProblem = "먼저 출발지를 골라 주세요."; return@PickRow }
                                 safetyLoading = true
                                 scope.launch {
                                     safety = MapPois.near(origin, SAFETY_KINDS, 3000, 8)
@@ -245,7 +251,7 @@ fun WalkScreen(toStation: Station? = null, fromStation: Station? = null, fromSpo
                                 searchProblem = null
                                 scope.launch {
                                     try {
-                                        places = withContext(Dispatchers.Default) { PlaceSearch.search(query) }
+                                        places = withContext(Dispatchers.Default) { PlaceSearch.search(query) }.distinctBy { it.name to it.position.lat }
                                         if (places.isEmpty()) searchProblem = "찾는 장소가 없습니다"
                                     } catch (e: CancellationException) {
                                         throw e
@@ -280,8 +286,11 @@ fun WalkScreen(toStation: Station? = null, fromStation: Station? = null, fromSpo
             route != null -> {
                 ProfileChips(profile, routes) { profile = it }
                 WalkMap(graph, route, Modifier.fillMaxWidth().weight(1f))
-                WalkSummary(route, graph?.let { nearestExit(it, from, to) })
+                WalkSummary(route, graph?.takeIf { profile != WalkProfile.STEP_FREE }?.let { nearestExit(it, from, to) })
                 LazyColumn(Modifier.fillMaxWidth().weight(0.72f).padding(horizontal = 14.dp)) {
+                    walkCaution(route)?.let { caution ->
+                        item { Label(caution, size = 13.sp, color = Palette.Moderate, maxLines = Int.MAX_VALUE, modifier = Modifier.padding(vertical = 6.dp)) }
+                    }
                     items(route.steps) { step -> StepRow(step) }
                     item {
                         Label(
@@ -326,7 +335,7 @@ private fun nearestExit(graph: WalkGraph, from: Spot?, to: Spot?): StationExit? 
 private fun SpotRow(label: String, value: String?, active: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(Palette.Panel).border(1.dp, if (active) Palette.Accent else Palette.Hairline, shape).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(shape).background(Palette.Panel).border(1.dp, if (active) Palette.Accent else Palette.Hairline, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Label(label, size = 12.sp, weight = FontWeight.Bold, color = Palette.TextDim, modifier = Modifier.width(34.dp))
@@ -362,6 +371,15 @@ private fun ProfileChips(selected: WalkProfile, routes: Map<WalkProfile, WalkRou
     }
 }
 
+/** What the route cannot promise. Someone may be relying on it with a wheelchair, or at night. */
+internal fun walkCaution(route: WalkRoute): String? = when (route.profile) {
+    WalkProfile.FASTEST -> null
+    WalkProfile.STEP_FREE ->
+        if (route.stairs > 0) "이 길에는 계단이 ${route.stairs}곳 있습니다. 계단 없이는 갈 수 없습니다."
+        else "지도에 기록된 정보로 찾은 길입니다. 기록되지 않은 계단이나 턱, 고장 난 승강기가 있을 수 있고, 승강기가 있는 역 출구는 알려 드리지 못합니다."
+    WalkProfile.BRIGHT -> "지도에 기록된 조명과 큰길을 우선한 길입니다. 실제로 밝은지는 확인되지 않았습니다."
+}
+
 @Composable
 private fun WalkSummary(route: WalkRoute, exit: StationExit?) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -374,9 +392,9 @@ private fun WalkSummary(route: WalkRoute, exit: StationExit?) {
             Label(if (meters >= 1000) "${(meters / 100) / 10.0}km" else "${meters}m", size = 14.sp, weight = FontWeight.Bold)
             Label(if (route.shortOfGoalMeters > 0) "남은 ${route.shortOfGoalMeters}m는 계단" else route.profile.hint, size = 11.sp, color = Palette.TextDim)
         }
-        Metric(Icon.STAIRS, route.stairs.toString())
+        Metric(Icon.STAIRS, "계단", route.stairs)
         Spacer(Modifier.width(10.dp))
-        Metric(Icon.CROSSING, route.crossings.toString())
+        Metric(Icon.CROSSING, "횡단보도", route.crossings)
         exit?.ref?.let {
             Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
@@ -388,11 +406,11 @@ private fun WalkSummary(route: WalkRoute, exit: StationExit?) {
 }
 
 @Composable
-private fun Metric(icon: Icon, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun Metric(icon: Icon, name: String, count: Int) {
+    Row(Modifier.clearAndSetSemantics { contentDescription = "$name ${count}곳" }, verticalAlignment = Alignment.CenterVertically) {
         AppIcon(icon, Palette.TextDim, size = 18.dp)
         Spacer(Modifier.width(3.dp))
-        Label(value, size = 14.sp, weight = FontWeight.Bold)
+        Label(count.toString(), size = 14.sp, weight = FontWeight.Bold)
     }
 }
 
@@ -423,7 +441,8 @@ internal fun WalkMap(graph: WalkGraph?, route: WalkRoute, modifier: Modifier) {
     val fonts = dev.omakasekim.ferrite.ui.common.LocalFonts.current
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val now = remember { mutableLongStateOf(nowMillis()) }
-    LaunchedEffect(Unit) { while (true) withFrameMillis { now.longValue = nowMillis() } }
+    val still = LocalReduceMotion.current
+    LaunchedEffect(still) { while (!still) withFrameMillis { now.longValue = nowMillis() } }
     val south = route.points.minOf { it.lat }
     val north = route.points.maxOf { it.lat }
     val west = route.points.minOf { it.lon }

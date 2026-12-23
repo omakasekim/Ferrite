@@ -1,6 +1,8 @@
 package dev.omakasekim.ferrite.ui.board
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -42,6 +44,7 @@ import dev.omakasekim.ferrite.live.BoardPath
 import dev.omakasekim.ferrite.live.CarLoad
 import dev.omakasekim.ferrite.live.FeedSource
 import dev.omakasekim.ferrite.live.LoadLevel
+import dev.omakasekim.ferrite.platform.LocalReduceMotion
 import dev.omakasekim.ferrite.ui.common.FitText
 import dev.omakasekim.ferrite.ui.common.LocalFonts
 import dev.omakasekim.ferrite.ui.common.Palette
@@ -179,13 +182,15 @@ fun StatusPill(text: String, dims: BoardDims, scheme: BoardScheme) {
 fun Countdown(value: String, unit: String, urgent: Boolean, dims: BoardDims, scheme: BoardScheme, modifier: Modifier = Modifier) {
     val fonts = LocalFonts.current
     val landscape = dims.landscape
+    val still = LocalReduceMotion.current
     val numberSize = if (landscape) 192f else 118f
     val unitSize = if (landscape) 60f else 36f
     Row(modifier, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.End) {
         AnimatedContent(
             targetState = value,
             transitionSpec = {
-                (slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(200))) togetherWith
+                if (still) EnterTransition.None togetherWith ExitTransition.None
+                else (slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(200))) togetherWith
                     (slideOutVertically(tween(220)) { -it / 5 } + fadeOut(tween(180)))
             },
             contentAlignment = Alignment.BottomEnd,
@@ -208,7 +213,7 @@ fun SectionLabel(source: FeedSource, dims: BoardDims, scheme: BoardScheme) {
     val fonts = LocalFonts.current
     val landscape = dims.landscape
     val (title, tag) = when (source) {
-        FeedSource.LIVE -> "실시간 열차 위치" to "LIVE"
+        FeedSource.LIVE -> "실시간 도착 정보" to "LIVE"
         FeedSource.ESTIMATE -> "열차 위치 추정" to "추정"
         FeedSource.DEMO -> "시연 화면" to "DEMO"
     }
@@ -216,12 +221,12 @@ fun SectionLabel(source: FeedSource, dims: BoardDims, scheme: BoardScheme) {
         BasicText(title, style = textStyle(fonts.sans, dims.t(if (landscape) 16f else 11.5f), FontWeight.Medium, scheme.dim))
         Spacer(Modifier.width(dims.d(if (landscape) 10f else 6f)))
         Box(
-            Modifier.background(if (source == FeedSource.LIVE) scheme.accent.copy(alpha = 0.62f) else scheme.dim.copy(alpha = 0.32f), RoundedCornerShape(dims.d(2.5f)))
+            Modifier.background(if (source == FeedSource.LIVE) scheme.accent else scheme.dim.copy(alpha = 0.32f), RoundedCornerShape(dims.d(2.5f)))
                 .padding(horizontal = dims.d(if (landscape) 7f else 5f), vertical = dims.d(if (landscape) 2.5f else 1.5f)),
         ) {
             BasicText(
                 tag,
-                style = textStyle(if (tag == "추정") fonts.sans else fonts.mono, dims.t(if (landscape) 11.5f else 8.5f), FontWeight.Bold, if (source == FeedSource.LIVE) Palette.Text else scheme.soft, tight = true),
+                style = textStyle(if (tag == "추정") fonts.sans else fonts.mono, dims.t(if (landscape) 11.5f else 8.5f), FontWeight.Bold, if (source == FeedSource.LIVE) contrastOn(scheme.accent) else scheme.text, tight = true),
             )
         }
     }

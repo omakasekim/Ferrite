@@ -3,19 +3,28 @@ package dev.omakasekim.ferrite
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import dev.omakasekim.ferrite.data.CongestionTable
 import dev.omakasekim.ferrite.data.GeoMapData
 import dev.omakasekim.ferrite.data.TransitNetwork
 import dev.omakasekim.ferrite.platform.Host
 import dev.omakasekim.ferrite.platform.LocalHost
+import dev.omakasekim.ferrite.platform.LocalReduceMotion
 import dev.omakasekim.ferrite.resources.Res
 import dev.omakasekim.ferrite.ui.AppRoot
+import dev.omakasekim.ferrite.ui.common.Label
 import dev.omakasekim.ferrite.ui.common.LocalFonts
+import dev.omakasekim.ferrite.ui.common.NoticeCard
 import dev.omakasekim.ferrite.ui.common.Palette
 import dev.omakasekim.ferrite.ui.common.rememberAppFonts
 import kotlinx.coroutines.Dispatchers
@@ -51,8 +60,11 @@ private var cachedServices: AppServices? = null
 @Composable
 fun App(host: Host, start: StartRequest = StartRequest()) {
     val fonts = rememberAppFonts()
-    val services by produceState<AppServices?>(cachedServices) {
+    var tries by remember { mutableStateOf(0) }
+    var failed by remember { mutableStateOf(false) }
+    val services by produceState<AppServices?>(cachedServices, tries) {
         if (value == null) {
+            failed = false
             for (attempt in 0..3) {
                 val loaded = runCatching { withContext(Dispatchers.Default) { loadServices(host) } }.getOrNull()
                 if (loaded != null) {
@@ -62,12 +74,16 @@ fun App(host: Host, start: StartRequest = StartRequest()) {
                 }
                 delay(50)
             }
+            failed = value == null
         }
     }
-    CompositionLocalProvider(LocalHost provides host, LocalFonts provides fonts) {
+    CompositionLocalProvider(LocalHost provides host, LocalFonts provides fonts, LocalReduceMotion provides host.reduceMotion()) {
         val loaded = services
         if (loaded == null) {
-            Box(Modifier.fillMaxSize().background(Palette.Ink))
+            Box(Modifier.fillMaxSize().background(Palette.Ink).padding(24.dp), contentAlignment = Alignment.Center) {
+                if (failed) NoticeCard("노선 데이터를 읽지 못했습니다", "다시 시도해도 같으면 앱을 새로 설치해 주세요.", action = "다시 시도", onAction = { tries++ })
+                else Label("불러오는 중", color = Palette.TextDim)
+            }
         } else {
             CompositionLocalProvider(LocalServices provides loaded) {
                 AppRoot(start)

@@ -5,7 +5,8 @@ import dev.omakasekim.ferrite.live.BoardFrame
 import dev.omakasekim.ferrite.live.BoardPath
 import dev.omakasekim.ferrite.live.FeedSource
 import dev.omakasekim.ferrite.live.Phase
-import dev.omakasekim.ferrite.live.countdownParts
+import dev.omakasekim.ferrite.ui.common.waitParts
+import dev.omakasekim.ferrite.ui.common.waitText
 
 /** Just the words and numbers on a board, so the page only recomposes when one of them changes. */
 data class BoardDisplay(
@@ -26,16 +27,20 @@ data class BoardDisplay(
             // While the arrival color spreads or recedes, the page underneath already shows the following train.
             val focus = if (frame.atPlatform != null && frame.phase in setOf(Phase.ARRIVED, Phase.CLOSING)) frame.following else frame.focus
             val seconds = if (focus == null) 0 else frame.secondsToFocusOf(focus)
-            val (value, unit) = countdownParts(seconds)
+            val (value, unit) = waitParts(seconds, source)
             val previous = path.upstream.firstOrNull()?.name
             val phase = if (frame.atPlatform != null && frame.phase in setOf(Phase.ARRIVED, Phase.CLOSING)) Phase.WAITING else frame.phase
-            val pill = when (phase) {
+            // Nobody has reported an estimated train, so the board does not say what it is doing.
+            val estimated = source == FeedSource.ESTIMATE
+            val pill = if (estimated) {
+                if (focus != null && phase != Phase.WAITING) "곧 도착 추정" else "다음 열차 추정"
+            } else when (phase) {
                 Phase.PREVIOUS_DEPARTED -> if (previous != null) "$previous 출발" else "출발"
                 Phase.APPROACHING -> "열차 접근 중"
                 Phase.ENTERING -> "열차 진입 중"
                 else -> "다음 열차"
             }
-            val corner = if (phase == Phase.WAITING) "다음 열차까지" else "도착까지"
+            val corner = if (estimated) "추정 시간" else if (phase == Phase.WAITING) "다음 열차까지" else "도착까지"
             val english = focus?.let { englishOf(it.destination) }.orEmpty()
             val detail = buildList {
                 if (english.isNotEmpty()) add(english)
@@ -79,18 +84,47 @@ data class PlatformDisplay(
     val closing: Boolean,
     val nextLine: String,
     val trainKey: Long,
+    /** The biggest words on the page, one to a line in portrait. */
+    val headline: String,
+    val notice: List<String>,
+    /** Nobody reported this train. It is only when one usually comes. */
+    val estimated: Boolean,
 )
 
-fun platformDisplayOf(frame: BoardFrame, path: BoardPath, nowMs: Long): PlatformDisplay? {
+/** One sentence for a screen reader, which changes no more than once a minute. */
+fun spokenBoard(display: BoardDisplay, path: BoardPath, source: FeedSource, secondsLeft: Int): String {
+    val origin = when (source) {
+        FeedSource.LIVE -> "실시간"
+        FeedSource.ESTIMATE -> "추정, 실제와 다를 수 있음"
+        FeedSource.DEMO -> "시연, 실제 열차가 아님"
+    }
+    val wait = when {
+        display.noService -> "운행 정보 없음"
+        secondsLeft < 60 -> if (source == FeedSource.ESTIMATE) "약 1분" else "1분 이내"
+        else -> waitText(secondsLeft, source)
+    }
+    val toward = path.next?.let { "${it.name} 방면, " }.orEmpty()
+    return "${path.here.name}, ${path.line.name}, $toward${display.destination}, $wait, $origin"
+}
+
+fun platformDisplayOf(frame: BoardFrame, path: BoardPath, nowMs: Long, source: FeedSource): PlatformDisplay? {
     val train = frame.atPlatform ?: return null
     val closing = frame.platformPhase == Phase.CLOSING
-    val next = frame.following ?: return PlatformDisplay("${train.destination}행", train.trainNumber, closing, "", train.arrivalAtMs)
+    val estimated = source == FeedSource.ESTIMATE
+    val headline = if (estimated) "도착 추정" else if (closing) "곧 출발" else "당역 도착"
+    val notice = when {
+        estimated -> listOf("실제 열차를", "확인해 주세요")
+        closing -> listOf("문이 닫힙니다", "무리하게 타지 마세요")
+        else -> listOf("안전선 뒤로", "물러서 주세요")
+    }
+    fun shown(nextLine: String) =
+        PlatformDisplay("${train.destination}행", train.trainNumber, closing, nextLine, train.arrivalAtMs, headline, notice, estimated)
+    val next = frame.following ?: return shown("")
     val seconds = ((next.arrivalAtMs - nowMs) / 1000).toInt().coerceAtLeast(0)
-    val (value, unit) = countdownParts(seconds)
     val nextLine = buildString {
         append("다음 열차")
         next.trainNumber?.let { append(" $it") }
-        append(" · $value$unit 후")
+        append(" · ${waitText(seconds, source)} 후")
     }
-    return PlatformDisplay("${train.destination}행", train.trainNumber, closing, nextLine, train.arrivalAtMs)
+    return shown(nextLine)
 }

@@ -37,6 +37,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -66,8 +69,8 @@ import dev.omakasekim.ferrite.walk.StepKind
 import dev.omakasekim.ferrite.walk.WalkProfile
 import dev.omakasekim.ferrite.walk.WalkRoute
 import dev.omakasekim.ferrite.walk.WalkStep
-import kotlinx.coroutines.CancellationException
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 
 /** A named place, with where it is. */
 data class NamedSpot(val name: String, val position: LatLng) {
@@ -158,7 +161,7 @@ fun WorldTransitScreen(initialFrom: NamedSpot? = null, initialTo: NamedSpot? = n
                     }
                     items(trip.legs) { leg -> LegRow(leg) }
                     item {
-                        Label("공개 시간표 기준 · 지도 © OpenStreetMap 기여자", size = 10.sp, color = Palette.TextFaint, modifier = Modifier.padding(vertical = 8.dp))
+                        Label("공개 시간표 기준이며 지연은 반영되지 않을 수 있습니다 · 지도 © OpenStreetMap 기여자", size = 12.sp, color = Palette.TextSoft, maxLines = 3, modifier = Modifier.padding(vertical = 8.dp))
                     }
                 }
             }
@@ -230,7 +233,8 @@ fun AroundMap(initial: NamedSpot? = null) {
         val spot = center
         if (spot != null) AroundCanvas(spot)
         Box(
-            Modifier.align(Alignment.TopStart).padding(10.dp).size(40.dp).clip(CircleShape).background(Palette.PanelHigh).clickable { searching = !searching },
+            Modifier.align(Alignment.TopStart).padding(10.dp).size(44.dp).clip(CircleShape).background(Palette.PanelHigh).clickable(role = Role.Button) { searching = !searching }
+                .semantics { contentDescription = if (searching) "검색 닫기" else "장소 검색" },
             contentAlignment = Alignment.Center,
         ) {
             AppIcon(if (searching) Icon.CLOSE else Icon.SEARCH, Palette.Text, size = 18.dp)

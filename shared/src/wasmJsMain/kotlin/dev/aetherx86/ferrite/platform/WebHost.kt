@@ -9,9 +9,12 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-private fun storeGet(key: String): String? = js("window.localStorage.getItem(key)")
-private fun storeSet(key: String, value: String) { js("window.localStorage.setItem(key, value)") }
-private fun storeRemove(key: String) { js("window.localStorage.removeItem(key)") }
+// A browser set to block site data throws on any use of storage. The app then runs without remembering anything.
+private fun storeGet(key: String): String? = js("""{ try { return window.localStorage.getItem(key); } catch (e) { return null; } }""")
+private fun storeSet(key: String, value: String) { js("""{ try { window.localStorage.setItem(key, value); } catch (e) {} }""") }
+private fun storeRemove(key: String) { js("""{ try { window.localStorage.removeItem(key); } catch (e) {} }""") }
+private fun mediaMatches(query: String): Boolean = js("!!(window.matchMedia && window.matchMedia(query).matches)")
+private fun vibrate() { js("{ if (navigator.vibrate) navigator.vibrate([500, 250, 500, 250, 800]); }") }
 private fun audioPlay(id: String, url: String) { js("""{
     window.__ferriteAudio = window.__ferriteAudio || {};
     var a = window.__ferriteAudio[id] || (window.__ferriteAudio[id] = new Audio(url));
@@ -100,6 +103,11 @@ class WebHost : Host {
 
     override fun play(sound: BoardSound) = audioPlay(sound.name, urlOf(sound))
     override fun stopSounds() = audioStop()
+    override fun alert() {
+        play(BoardSound.APPROACH)
+        vibrate()
+    }
+    override fun reduceMotion(): Boolean = mediaMatches("(prefers-reduced-motion: reduce)")
     override fun keepScreenOn(on: Boolean) = Unit
     override fun setFullScreen(on: Boolean) = Unit
     override fun holdLandscape(on: Boolean) = Unit

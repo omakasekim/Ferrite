@@ -17,8 +17,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,6 +27,7 @@ import dev.omakasekim.ferrite.data.Line
 import dev.omakasekim.ferrite.live.BoardFrame
 import dev.omakasekim.ferrite.live.BoardPath
 import dev.omakasekim.ferrite.live.TrainMark
+import dev.omakasekim.ferrite.platform.LocalReduceMotion
 import dev.omakasekim.ferrite.ui.common.LocalFonts
 import dev.omakasekim.ferrite.ui.common.Palette
 import dev.omakasekim.ferrite.ui.common.contrastOn
@@ -45,6 +46,7 @@ fun LineStrip(
     modifier: Modifier = Modifier,
 ) {
     val fonts = LocalFonts.current
+    val still = LocalReduceMotion.current
     val measurer = rememberTextMeasurer()
     val description = remember(path) {
         val before = path.upstream.reversed().joinToString(", ") { it.name }
@@ -52,7 +54,7 @@ fun LineStrip(
     }
     Canvas(modifier.semantics { contentDescription = description }) {
         val layout = StripLayout(path, dims, size.width, size.height)
-        val time = timeMs()
+        val time = if (still) 0L else timeMs()
         val current = frame()
         if (!scheme.flood) {
             current.trains.forEach { drawBeam(it, layout, dims, scheme, lineColor) }

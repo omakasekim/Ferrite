@@ -16,9 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -68,7 +75,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicenses: () -> Unit) {
             }
             SectionTitle("실시간 정보 키")
             Panel {
-                Label("키는 이 기기에만 저장되고 해당 서비스에만 보냅니다. 키가 없어도 노선도, 길찾기, 걷기와 배차 간격 기준 추정은 그대로 됩니다.", size = 13.sp, color = Palette.TextSoft, maxLines = 4)
+                Label("키는 이 기기에 저장하고 해당 서비스에만 보냅니다. 서울 전철과 서울 버스 서비스는 암호화(HTTPS)를 지원하지 않아, 같은 와이파이를 쓰는 사람이 키를 볼 수도 있습니다. 키가 없어도 노선도, 길찾기, 걷기와 배차 간격 기준 추정은 그대로 됩니다.", size = 13.sp, color = Palette.TextSoft, maxLines = Int.MAX_VALUE)
                 Spacer(Modifier.height(12.dp))
                 KeyField("수도권 전철 실시간 도착", "서울 열린데이터광장의 인증키", settings.seoulKey, settings::updateSeoulKey)
                 Spacer(Modifier.height(4.dp))
@@ -80,9 +87,9 @@ fun SettingsScreen(onBack: () -> Unit, onLicenses: () -> Unit) {
             }
             SectionTitle("화면과 소리")
             Panel {
-                ToggleRow("전광판 소리", "접근, 도착, 문 닫힘을 소리로 알립니다", settings.soundOn, settings::updateSound)
+                ToggleRow("전광판 소리", "보고된 열차와 시연 열차의 접근, 도착, 문 닫힘을 소리로 알립니다. 추정 열차는 소리를 내지 않습니다.", settings.soundOn, settings::updateSound)
                 Spacer(Modifier.height(10.dp))
-                ToggleRow("시연 모드", "실제가 아닌 예시 데이터로 모든 화면을 보여 줍니다", settings.demoMode, settings::updateDemo)
+                ToggleRow("시연 모드", "전광판, 공항, 버스를 실제가 아닌 예시 데이터로 보여 줍니다", settings.demoMode, settings::updateDemo)
             }
             SectionTitle("정보")
             Panel(onClick = onLicenses) {
@@ -107,7 +114,7 @@ private fun KeyField(title: String, hint: String, value: String, onChange: (Stri
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f).height(42.dp), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Label(hint, size = 13.sp, color = Palette.TextFaint)
+            if (value.isEmpty()) Label(hint, size = 13.sp, color = Palette.TextFaint, modifier = Modifier.clearAndSetSemantics {})
             BasicTextField(
                 value = value,
                 onValueChange = onChange,
@@ -115,19 +122,20 @@ private fun KeyField(title: String, hint: String, value: String, onChange: (Stri
                 textStyle = textStyle(family, 13.sp, androidx.compose.ui.text.font.FontWeight.Medium, Palette.Text),
                 cursorBrush = SolidColor(Palette.Accent),
                 visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$title, $hint" },
             )
         }
-        Label(if (shown) "숨기기" else "보기", size = 12.sp, weight = FontWeight.Bold, color = Palette.TextDim, modifier = Modifier.clickable { shown = !shown }.padding(6.dp))
+        Label(if (shown) "숨기기" else "보기", size = 12.sp, weight = FontWeight.Bold, color = Palette.TextDim, modifier = Modifier.clickable(role = Role.Button) { shown = !shown }.padding(horizontal = 8.dp, vertical = 12.dp))
     }
 }
 
 @Composable
 private fun ToggleRow(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Label(title, size = 14.sp, weight = FontWeight.Bold)
-            Label(detail, size = 12.sp, color = Palette.TextDim, maxLines = 2)
+            Label(detail, size = 12.sp, color = Palette.TextDim, maxLines = Int.MAX_VALUE)
         }
         Spacer(Modifier.width(10.dp))
         Box(Modifier.size(46.dp, 26.dp).background(if (on) Palette.Accent else Palette.PanelHigh, RoundedCornerShape(50))) {
@@ -162,7 +170,7 @@ fun LicensesScreen(onBack: () -> Unit) {
             items.forEach { (title, body) ->
                 Label(title, size = 14.sp, weight = FontWeight.Bold)
                 Spacer(Modifier.height(3.dp))
-                Label(body, size = 13.sp, color = Palette.TextSoft, maxLines = 8)
+                Label(body, size = 13.sp, color = Palette.TextSoft, maxLines = Int.MAX_VALUE)
                 Spacer(Modifier.height(14.dp))
             }
             Label("혼잡도 표시는 평균 통계를 바탕으로 한 추정입니다. 실시간 위치와 도착 시각은 운영기관 정보를 그대로 전달하며 실제와 다를 수 있습니다.", size = 12.sp, color = Palette.TextDim, maxLines = 5)

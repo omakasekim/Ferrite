@@ -23,10 +23,10 @@ import dev.omakasekim.ferrite.core.nowMillis
 import dev.omakasekim.ferrite.data.Line
 import dev.omakasekim.ferrite.data.Station
 import dev.omakasekim.ferrite.live.BoardPath
+import dev.omakasekim.ferrite.live.FeedSource
 import dev.omakasekim.ferrite.live.SeoulArrivalDto
 import dev.omakasekim.ferrite.live.SeoulArrivals
 import dev.omakasekim.ferrite.live.ServiceEstimator
-import dev.omakasekim.ferrite.live.countdownParts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -36,6 +36,7 @@ fun StationArrivals(station: Station, maxLines: Int = 3, onLine: (Line) -> Unit)
     val services = LocalServices.current
     val key = services.settings.seoulKey
     var rows by remember(station) { mutableStateOf<List<SeoulArrivalDto>?>(null) }
+    var rowsAt by remember(station) { mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(nowMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -48,6 +49,7 @@ fun StationArrivals(station: Station, maxLines: Int = 3, onLine: (Line) -> Unit)
         while (true) {
             try {
                 rows = SeoulArrivals.fetch(key, station.name)
+                rowsAt = nowMillis()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -59,7 +61,11 @@ fun StationArrivals(station: Station, maxLines: Int = 3, onLine: (Line) -> Unit)
     station.lines.take(maxLines).forEach { line ->
         val paths = remember(line, station) { BoardPath.allFrom(services.network, line, station) }
         paths.take(2).forEach { path ->
-            val liveTrains = rows?.let { all -> line.liveId?.let { SeoulArrivals.approaches(all, it, path.next?.name, now) } }.orEmpty()
+            // Times are read once, when the report comes in, so they count down instead of being counted from now again.
+            val reported = remember(rows, path) {
+                rows?.let { all -> line.liveId?.let { SeoulArrivals.approaches(all, it, path.next?.name, rowsAt) } }.orEmpty()
+            }
+            val liveTrains = (if (now - rowsAt < REPORT_LIFETIME_MS) reported else emptyList())
                 .filter { it.arrivalAtMs >= now - 5000 }
             val live = liveTrains.isNotEmpty()
             val train = liveTrains.firstOrNull() ?: ServiceEstimator.next(path, now, 1).trains.firstOrNull()
@@ -75,9 +81,8 @@ fun StationArrivals(station: Station, maxLines: Int = 3, onLine: (Line) -> Unit)
                 )
                 if (train != null && path.next != null) {
                     val seconds = ((train.arrivalAtMs - now) / 1000).toInt().coerceAtLeast(0)
-                    val (value, unit) = countdownParts(seconds)
                     Spacer(Modifier.width(6.dp))
-                    Label(if (seconds == 0) "도착" else "$value$unit", size = 14.sp, weight = FontWeight.Bold, color = if (live) Palette.Text else Palette.TextSoft)
+                    Label(waitText(seconds, if (live) FeedSource.LIVE else FeedSource.ESTIMATE), size = 14.sp, weight = FontWeight.Bold, color = if (live) Palette.Text else Palette.TextSoft)
                     Spacer(Modifier.width(5.dp))
                     SourceTag(if (live) "실시간" else "추정", live)
                 }

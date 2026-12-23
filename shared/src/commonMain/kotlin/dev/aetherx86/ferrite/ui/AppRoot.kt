@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -30,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,6 +40,7 @@ import dev.omakasekim.ferrite.LocalServices
 import dev.omakasekim.ferrite.StartRequest
 import dev.omakasekim.ferrite.data.Line
 import dev.omakasekim.ferrite.data.Station
+import dev.omakasekim.ferrite.platform.LocalHost
 import dev.omakasekim.ferrite.ui.airport.AirportScreen
 import dev.omakasekim.ferrite.ui.board.BoardScreen
 import dev.omakasekim.ferrite.ui.bus.BusScreen
@@ -48,6 +52,7 @@ import dev.omakasekim.ferrite.ui.home.HomeScreen
 import dev.omakasekim.ferrite.ui.map.MapHighlight
 import dev.omakasekim.ferrite.ui.map.MapScreen
 import dev.omakasekim.ferrite.ui.route.RouteScreen
+import dev.omakasekim.ferrite.ui.route.TripAlertBar
 import dev.omakasekim.ferrite.ui.settings.LicensesScreen
 import dev.omakasekim.ferrite.ui.settings.SettingsScreen
 import dev.omakasekim.ferrite.ui.world.NamedSpot
@@ -185,6 +190,13 @@ fun AppRoot(start: StartRequest) {
         overlays.add(Overlay.Board(station, line, false))
     }
 
+    val host = LocalHost.current
+    val awake = overlays.lastOrNull() is Overlay.Board || services.alert.trip != null
+    DisposableEffect(awake) {
+        host.keepScreenOn(awake)
+        onDispose { host.keepScreenOn(false) }
+    }
+
     BackHandler(enabled = overlays.isNotEmpty() || tab != Tab.HOME) {
         if (overlays.isNotEmpty()) overlays.removeAt(overlays.lastIndex) else tab = Tab.HOME
     }
@@ -221,6 +233,7 @@ fun AppRoot(start: StartRequest) {
                     }
                 }
             }
+            TripAlertBar(services.alert)
             TabBar(tab) {
                 if (it == tab && it == Tab.MAP) highlight = null
                 tab = it
@@ -260,12 +273,12 @@ private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
             Tab.entries.forEach { tab ->
                 val on = tab == selected
                 Column(
-                    Modifier.weight(1f).clickable { onSelect(tab) }.padding(top = 8.dp, bottom = 6.dp),
+                    Modifier.weight(1f).selectable(on, role = Role.Tab) { onSelect(tab) }.padding(top = 8.dp, bottom = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     AppIcon(tab.icon, if (on) Palette.Accent else Palette.TextDim, size = 22.dp)
                     Spacer(Modifier.height(2.dp))
-                    Label(tab.label, size = 10.5.sp, weight = FontWeight.Bold, color = if (on) Palette.Text else Palette.TextDim)
+                    Label(tab.label, size = 12.sp, weight = FontWeight.Bold, color = if (on) Palette.Text else Palette.TextDim)
                 }
             }
         }

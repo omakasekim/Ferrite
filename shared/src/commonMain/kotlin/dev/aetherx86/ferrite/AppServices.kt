@@ -10,6 +10,7 @@ import dev.omakasekim.ferrite.data.GeoMapData
 import dev.omakasekim.ferrite.data.TransitNetwork
 import dev.omakasekim.ferrite.platform.KeyValueStore
 import dev.omakasekim.ferrite.route.TransferPace
+import dev.omakasekim.ferrite.ui.route.TripAlert
 
 /** Settings and saved places. Keys for public data stay on the device and go only to the service they are for. */
 class AppSettings(private val store: KeyValueStore) {
@@ -94,6 +95,8 @@ class AppServices(
     val congestion: CongestionTable?,
     val geo: GeoMapData?,
     val settings: AppSettings,
-)
+) {
+    val alert = TripAlert()
+}
 
 val LocalServices = staticCompositionLocalOf<AppServices> { error("No services") }

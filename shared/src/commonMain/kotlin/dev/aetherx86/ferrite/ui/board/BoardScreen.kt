@@ -49,6 +49,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -72,19 +80,22 @@ import dev.omakasekim.ferrite.live.Phase
 import dev.omakasekim.ferrite.live.SeoulArrivals
 import dev.omakasekim.ferrite.live.ServiceEstimator
 import dev.omakasekim.ferrite.platform.LocalHost
+import dev.omakasekim.ferrite.platform.LocalReduceMotion
 import dev.omakasekim.ferrite.ui.common.AppIcon
 import dev.omakasekim.ferrite.ui.common.FitText
 import dev.omakasekim.ferrite.ui.common.Icon
 import dev.omakasekim.ferrite.ui.common.Label
 import dev.omakasekim.ferrite.ui.common.LocalFonts
 import dev.omakasekim.ferrite.ui.common.Palette
+import dev.omakasekim.ferrite.ui.common.REPORT_LIFETIME_MS
 import dev.omakasekim.ferrite.ui.common.contrastOn
+import dev.omakasekim.ferrite.ui.common.problemText
 import dev.omakasekim.ferrite.ui.common.textStyle
 import dev.omakasekim.ferrite.ui.common.visibleOnDark
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.math.sin
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 private const val POLL_MS = 20_000L
 private const val DEMO_LOAD_SCALE = 1.9f
@@ -116,9 +127,9 @@ private fun floodScheme(line: Color): BoardScheme {
     return BoardScheme(
         background = line,
         text = ink,
-        soft = ink.copy(alpha = 0.72f),
-        dim = ink.copy(alpha = 0.58f),
-        faint = ink.copy(alpha = 0.34f),
+        soft = ink.copy(alpha = 0.92f),
+        dim = ink.copy(alpha = 0.86f),
+        faint = ink.copy(alpha = 0.72f),
         accent = ink,
         rule = ink.copy(alpha = 0.3f),
         track = ink,
@@ -157,9 +168,11 @@ fun BoardScreen(station: Station, initialLine: Line?, demo: Boolean, onBack: () 
     val dark = remember(lineColor) { darkScheme(lineColor) }
     val flood = remember(line) { floodScheme(Color(line.colorArgb)) }
 
+    val still = LocalReduceMotion.current
     val now = remember { mutableLongStateOf(nowMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) withFrameMillis { now.longValue = nowMillis() }
+    LaunchedEffect(still) {
+        // With motion turned off nothing slides, so the board only has to keep up with its own countdown.
+        while (true) if (still) { now.longValue = nowMillis(); delay(250) } else withFrameMillis { now.longValue = nowMillis() }
     }
 
     val useDemo = demo || settings.demoMode
@@ -179,11 +192,11 @@ fun BoardScreen(station: Station, initialLine: Line?, demo: Boolean, onBack: () 
                 val time = nowMillis()
                 val trains = SeoulArrivals.approaches(rows, liveId, path.next?.name, time)
                 liveFeed = if (trains.isEmpty()) null else ArrivalFeed(FeedSource.LIVE, trains, time)
-                feedProblem = null
+                feedProblem = if (trains.isEmpty()) "지금 보고된 열차가 없어 배차 간격으로 추정합니다" else null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                feedProblem = e.message ?: "실시간 정보를 받지 못했습니다"
+                feedProblem = "실시간 연결 문제: " + problemText(e, "연결을 확인해 주세요", settings.seoulKey)
             }
             delay(POLL_MS)
         }
@@ -191,7 +204,7 @@ fun BoardScreen(station: Station, initialLine: Line?, demo: Boolean, onBack: () 
 
     // The clock runs every frame, so all of this is read only where it is drawn, or through values that rarely change.
     val feedAt: (Long) -> ArrivalFeed = { time ->
-        demoFeed?.at(time) ?: liveFeed?.takeIf { time - it.atMs < 120_000 } ?: ServiceEstimator.next(path, time)
+        demoFeed?.at(time) ?: liveFeed?.takeIf { time - it.atMs < REPORT_LIFETIME_MS } ?: ServiceEstimator.next(path, time)
     }
     val frameOf: () -> BoardFrame = { engine.frame(feedAt(now.longValue), now.longValue) }
     val source by remember(path, demoFeed) { derivedStateOf { feedAt(now.longValue).source } }
@@ -204,8 +217,8 @@ fun BoardScreen(station: Station, initialLine: Line?, demo: Boolean, onBack: () 
         }
     }
     val display by remember(path, demoFeed) { derivedStateOf { BoardDisplay.of(frameOf(), path, source, englishOf) } }
-    val platform by remember(path, demoFeed) { derivedStateOf { platformDisplayOf(frameOf(), path, secondTick * 1000) } }
-    val floodProgress = remember(path, demoFeed) { derivedStateOf { frameOf().flood } }
+    val platform by remember(path, demoFeed) { derivedStateOf { platformDisplayOf(frameOf(), path, secondTick * 1000, source) } }
+    val floodProgress = remember(path, demoFeed) { derivedStateOf { frameOf().flood.let { if (still && it > 0f) 1f else it } } }
 
     fun carsFor(key: Long): List<CarLoad> {
         val up = path.next?.let { services.congestion?.isUp(line.id, station.id, it.id) }
@@ -215,6 +228,17 @@ fun BoardScreen(station: Station, initialLine: Line?, demo: Boolean, onBack: () 
     }
     val cars = remember(display.trainKey, line) { carsFor(display.trainKey) }
     val platformCars = remember(platform?.trainKey, line) { carsFor(platform?.trainKey ?: 0L) }
+
+    val spoken by remember(path, demoFeed, cars) {
+        derivedStateOf {
+            val frame = frameOf()
+            val roomy = cars.filter { it.level == LoadLevel.ROOMY }.map { it.car }.sorted()
+            val roomyWords = if (roomy.isEmpty()) "" else ". 통계로 추정한 여유 있는 칸 ${roomy.joinToString(", ")}"
+            val focus = if (frame.atPlatform != null) frame.following ?: frame.focus else frame.focus
+            val left = focus?.let { ((it.arrivalAtMs - now.longValue + 999) / 1000).toInt().coerceAtLeast(0) } ?: 0
+            spokenBoard(display, path, source, left) + roomyWords
+        }
+    }
 
     // Sounds fire once for each thing that happens to each train.
     LaunchedEffect(path, settings.soundOn, demoFeed) {
@@ -228,6 +252,8 @@ fun BoardScreen(station: Station, initialLine: Line?, demo: Boolean, onBack: () 
             val train = frame.atPlatform ?: frame.focus
             val key = train?.arrivalAtMs ?: 0L
             val sound = when {
+                // A sound cannot carry a label, so a train nobody reported makes none.
+                source == FeedSource.ESTIMATE -> null
                 frame.justSwitched -> BoardSound.DEPARTURE
                 frame.platformPhase == Phase.CLOSING && frame.flood > 0f -> BoardSound.DOORS_CLOSING
                 frame.platformPhase == Phase.ARRIVED && frame.flood > 0f -> BoardSound.ARRIVAL
@@ -242,11 +268,7 @@ fun BoardScreen(station: Station, initialLine: Line?, demo: Boolean, onBack: () 
     }
 
     DisposableEffect(Unit) {
-        host.keepScreenOn(true)
-        onDispose {
-            host.keepScreenOn(false)
-            host.stopSounds()
-        }
+        onDispose { host.stopSounds() }
     }
 
     var holdLandscape by remember { mutableStateOf(false) }
@@ -257,7 +279,8 @@ fun BoardScreen(station: Station, initialLine: Line?, demo: Boolean, onBack: () 
 
     var controls by remember { mutableStateOf(true) }
     LaunchedEffect(controls) {
-        if (controls) {
+        // Someone finding the buttons by touch needs them to stay where they are.
+        if (controls && !host.screenReaderOn()) {
             delay(4500)
             controls = false
         }
@@ -286,7 +309,12 @@ fun BoardScreen(station: Station, initialLine: Line?, demo: Boolean, onBack: () 
 
         val page = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
         Box(
-            page.clickable(remember { MutableInteractionSource() }, indication = null) { controls = !controls },
+            page.clickable(remember { MutableInteractionSource() }, indication = null) { controls = !controls }
+                .clearAndSetSemantics {
+                    contentDescription = spoken
+                    liveRegion = LiveRegionMode.Polite
+                    onClick("단추 보이기") { controls = true; true }
+                },
         ) {
             WaitingPage(path, dims, dark, lineColor, display, source, time, cars, frameOf, { now.longValue }, feedProblem)
         }
@@ -308,7 +336,7 @@ fun BoardScreen(station: Station, initialLine: Line?, demo: Boolean, onBack: () 
                     }
                     .background(flood.background ?: lineColor),
             ) {
-                FloodRipples(markerAt, flood) { now.longValue }
+                if (!still) FloodRipples(markerAt, flood) { now.longValue }
                 if (shown != null) {
                     Box(page) {
                         ArrivedPage(path, dims, flood, Color(line.colorArgb), shown, source, time, platformCars, frameOf, { now.longValue }) { arrivedAt(frameOf()) }
@@ -432,10 +460,11 @@ private fun WaitingPage(
         }
         Spacer(Modifier.height(dims.d(if (landscape) 6f else 4f)))
         Label(
-            problem?.let { "실시간 연결 문제: $it" } ?: display.detail.replace(" • ", "  •  "),
+            problem ?: display.detail.replace(" • ", "  •  "),
             size = dims.t(if (landscape) 21f else 13f),
             weight = FontWeight.Medium,
             color = if (problem != null) Palette.Moderate else scheme.dim,
+            maxLines = if (landscape) 1 else 2,
         )
         Spacer(Modifier.weight(1f))
         SectionLabel(source, dims, scheme)
@@ -453,11 +482,12 @@ private fun Modifier.fillMaxHeight170(dims: BoardDims): Modifier = this.height(d
 
 @Composable
 private fun HeroArrow(color: Color, dims: BoardDims, display: BoardDisplay, clock: () -> Long, modifier: Modifier) {
+    val still = LocalReduceMotion.current
     val started = remember(display.trainKey) { clock() }
     val strokeDesign = if (dims.landscape) 9.5f else 7f
     Canvas(modifier) {
-        val elapsed = clock() - started
-        val drawn = (elapsed / 700f).coerceIn(0f, 1f)
+        val elapsed = if (still) 0L else clock() - started
+        val drawn = if (still) 1f else (elapsed / 700f).coerceIn(0f, 1f)
         val nudge = sin(elapsed / 620.0).toFloat()
         drawHeroArrow(color, dims.px(strokeDesign), FastOutSlowInEasing.transform(drawn), nudge)
     }
@@ -479,8 +509,8 @@ private fun ArrivedPage(
 ) {
     val fonts = LocalFonts.current
     val landscape = dims.landscape
-    val headline = if (shown.closing) "곧 출발" else "당역 도착"
-    val notice = if (shown.closing) listOf("문이 닫힙니다", "무리하게 타지 마세요") else listOf("안전선 뒤로", "물러서 주세요")
+    val headline = shown.headline
+    val notice = shown.notice
     val roomy = cars.filter { it.level == LoadLevel.ROOMY }.map { it.car }.sorted()
     val background = lineColor
     Column(
@@ -517,6 +547,7 @@ private fun ArrivedPage(
             Spacer(Modifier.height(dims.d(4f)))
         }
         if (landscape) Spacer(Modifier.weight(1f))
+        SectionLabel(source, dims, scheme)
         LineStrip(
             path, dims, scheme, lineColor, frame, clock,
             Modifier.fillMaxWidth().height(dims.d(if (landscape) 142f else 136f)),
@@ -560,7 +591,8 @@ private fun NoticeColumn(
     Column(modifier, horizontalAlignment = Alignment.End) {
         val doorW = if (landscape) 72f else 40f
         val doorH = if (landscape) 76f else 42f
-        Canvas(Modifier.size(dims.d(doorW), dims.d(doorH))) {
+        // Doors open for a reported train only.
+        if (!shown.estimated) Canvas(Modifier.size(dims.d(doorW), dims.d(doorH))) {
             val elapsed = clock() - arrivedAtMs()
             val untilClose = BoardEngine.DWELL_MS - elapsed
             val opening = ((elapsed - 900) / 1500f).coerceIn(0f, 1f)
@@ -624,7 +656,7 @@ private fun ControlBar(
             Row(
                 Modifier.clip(RoundedCornerShape(50))
                     .background(tint.copy(alpha = 0.1f))
-                    .clickable(onClick = onDirection)
+                    .clickable(onClickLabel = "방향 바꾸기", role = Role.Button, onClick = onDirection)
                     .padding(horizontal = 11.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -639,7 +671,8 @@ private fun ControlBar(
         station.lines.filter { it.id != line.id }.take(3).forEach { other ->
             val color = Color(other.colorArgb)
             Box(
-                Modifier.padding(horizontal = 2.dp).size(26.dp).clip(CircleShape).background(color).clickable { onLine(other) },
+                Modifier.padding(horizontal = 2.dp).size(34.dp).clip(CircleShape).background(color).clickable(onClickLabel = "노선 바꾸기", role = Role.Button) { onLine(other) }
+                    .clearAndSetSemantics { contentDescription = "${other.name}으로 바꾸기"; role = Role.Button; onClick(null) { onLine(other); true } },
                 contentAlignment = Alignment.Center,
             ) {
                 FitText(other.short, maxSize = 12.sp, color = contrastOn(color), weight = FontWeight.Bold, alignment = Alignment.Center, modifier = Modifier.padding(horizontal = 2.dp))
@@ -656,7 +689,7 @@ private fun ControlBar(
 @Composable
 private fun BarButton(icon: Icon, tint: Color, label: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick),
+        Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         AppIcon(icon, tint, size = 20.dp)

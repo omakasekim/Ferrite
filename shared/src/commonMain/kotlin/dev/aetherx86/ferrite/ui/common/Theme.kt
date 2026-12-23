@@ -25,7 +25,7 @@ object Palette {
     val Text = Color(0xFFF3F5F9)
     val TextSoft = Color(0xFFB8C0CE)
     val TextDim = Color(0xFF828B9B)
-    val TextFaint = Color(0xFF545D6D)
+    val TextFaint = Color(0xFF7F8898)
     val Accent = Color(0xFF16A8E0)
     val Roomy = Color(0xFF3AD58B)
     val Moderate = Color(0xFFF6C344)
@@ -57,7 +57,15 @@ fun rememberAppFonts(): AppFonts {
 }
 
 /** Dark text on bright colors and light text on deep ones, whichever is easier to read. */
-fun contrastOn(background: Color): Color = if (background.relativeLuminance() > 0.20f) Palette.Ink else Palette.Text
+fun contrastOn(background: Color): Color =
+    if (contrastRatio(Palette.Ink, background) >= contrastRatio(Palette.Text, background)) Palette.Ink else Palette.Text
+
+/** How far apart two colors are to the eye, from 1 to 21. Small text needs 4.5. */
+fun contrastRatio(a: Color, b: Color): Float {
+    val first = a.relativeLuminance()
+    val second = b.relativeLuminance()
+    return (maxOf(first, second) + 0.05f) / (minOf(first, second) + 0.05f)
+}
 
 fun Color.relativeLuminance(): Float {
     fun channel(c: Float) = if (c <= 0.03928f) c / 12.92f else kotlin.math.exp(2.4f * kotlin.math.ln((c + 0.055f) / 1.055f))

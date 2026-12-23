@@ -150,9 +150,12 @@ fun TripScreen(requested: List<Station> = emptyList()) {
                     Spacer(Modifier.height(8.dp))
                 }
             }
+            if (day.stops.size >= 2 && current == null) {
+                item { Label(if (problem != null) "이동 시간을 몰라 아래 시각에는 이동 시간이 빠져 있습니다" else "이동 시간을 계산하는 중", size = 13.sp, color = Palette.Moderate, maxLines = 3, modifier = Modifier.padding(vertical = 6.dp)) }
+            }
             itemsIndexed(timed) { index, item ->
                 if (item.travelMinutes > 0) {
-                    Label("이동 ${item.travelMinutes}분", size = 12.sp, color = Palette.TextDim, modifier = Modifier.padding(start = 44.dp, top = 3.dp, bottom = 3.dp))
+                    Label("이동 약 ${item.travelMinutes}분", size = 12.sp, color = Palette.TextDim, modifier = Modifier.padding(start = 44.dp, top = 3.dp, bottom = 3.dp))
                 }
                 Panel {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -219,9 +222,9 @@ private fun change(day: TripDay, index: Int, edit: (TripStop) -> TripStop): Trip
 @Composable
 private fun Adjust(label: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     Row(Modifier.clip(RoundedCornerShape(50)).background(Palette.PanelHigh), verticalAlignment = Alignment.CenterVertically) {
-        StepButton("-", onMinus)
+        StepButton("-", "$label, 줄이기", onMinus)
         Label(label, size = 12.sp, weight = FontWeight.Bold)
-        StepButton("+", onPlus)
+        StepButton("+", "$label, 늘리기", onPlus)
     }
 }
 

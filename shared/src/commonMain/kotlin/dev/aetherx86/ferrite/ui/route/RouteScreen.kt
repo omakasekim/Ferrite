@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,10 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,11 +33,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.omakasekim.ferrite.LocalServices
-import dev.omakasekim.ferrite.audio.BoardSound
 import dev.omakasekim.ferrite.core.kstOf
 import dev.omakasekim.ferrite.core.nextKstAt
 import dev.omakasekim.ferrite.core.nowMillis
@@ -68,7 +67,6 @@ import dev.omakasekim.ferrite.ui.home.StationRow
 import dev.omakasekim.ferrite.ui.walk.WalkScreen
 import dev.omakasekim.ferrite.ui.world.NamedSpot
 import dev.omakasekim.ferrite.ui.world.WorldTransitScreen
-import kotlinx.coroutines.delay
 
 /** Going somewhere: by rail with changes and fares, or on foot. */
 @Composable
@@ -144,7 +142,7 @@ private fun RailPlanner(initialFrom: Station?, initialTo: Station?, onBoard: (St
     // A preset trip leaves at its own time, so its arrival is counted from then; a trip leaving now from the clock.
     val presetDepartMs = if (departPreset == DepartPreset.NOW) null else departAtMs
     var choice by remember(options) { mutableStateOf(0) }
-    var tracking by remember(options) { mutableStateOf<Long?>(null) }
+    val alert = services.alert
 
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         Spacer(Modifier.height(4.dp))
@@ -220,13 +218,13 @@ private fun RailPlanner(initialFrom: Station?, initialTo: Station?, onBoard: (St
             item { Spacer(Modifier.height(8.dp)) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PrimaryButton(if (tracking == null) "하차 알림" else "알림 끄기", { tracking = if (tracking == null) nowMillis() else null }, Modifier.weight(1.3f), Icon.BELL)
+                    PrimaryButton(if (alert.trip == null) "하차 알림" else "알림 끄기", { if (alert.trip == null) alert.start(trip, nowMillis()) else alert.stop() }, Modifier.weight(1.3f), Icon.BELL)
                     GhostButton("지도", { onShowOnMap(trip) }, Modifier.weight(0.8f), Icon.MAP)
                     GhostButton("공유", { host.share(shareText(trip, presetDepartMs)) }, Modifier.weight(0.8f), Icon.SHARE)
                 }
             }
-            tracking?.let { started ->
-                item { Spacer(Modifier.height(8.dp)); TripTracker(trip, started) }
+            item {
+                Label("하차 알림은 열차가 출발할 때 켜 주세요. 이 앱이 화면에 떠 있는 동안만 알립니다.", size = 12.sp, color = Palette.TextDim, maxLines = 4, modifier = Modifier.padding(top = 6.dp, start = 2.dp))
             }
             item { Spacer(Modifier.height(8.dp)) }
             trip.legs.forEachIndexed { index, leg ->
@@ -246,7 +244,7 @@ private fun RailPlanner(initialFrom: Station?, initialTo: Station?, onBoard: (St
     }
 }
 
-private fun formatDuration(seconds: Int): String {
+internal fun formatDuration(seconds: Int): String {
     val minutes = (seconds + 30) / 60
     return if (minutes < 60) "${minutes.coerceAtLeast(1)}분" else "${minutes / 60}시간 ${minutes % 60}분"
 }
@@ -261,7 +259,7 @@ private fun shareText(trip: Trip, departAtMs: Long?): String {
 private fun EndpointRow(label: String, station: Station?, active: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(Palette.Panel).border(1.dp, if (active) Palette.Accent else Palette.Hairline, shape).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(shape).background(Palette.Panel).border(1.dp, if (active) Palette.Accent else Palette.Hairline, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Label(label, size = 12.sp, weight = FontWeight.Bold, color = Palette.TextDim, modifier = Modifier.width(34.dp))
@@ -288,7 +286,7 @@ private fun TripSummary(trip: Trip, departAtMs: Long?) {
             }
             Label("분", size = 17.sp, weight = FontWeight.Bold, color = Palette.Accent)
             Spacer(Modifier.weight(1f))
-            Label("${two(arrive.hour)}:${two(arrive.minute)} 도착 예상", size = 13.sp, weight = FontWeight.Bold)
+            Label("약 ${two(arrive.hour)}:${two(arrive.minute)} 도착 예상", size = 13.sp, weight = FontWeight.Bold)
         }
         Spacer(Modifier.height(4.dp))
         val details = listOfNotNull(
@@ -341,7 +339,7 @@ private fun LegCard(leg: Leg, onBoard: () -> Unit) {
         StopLine(leg.from.name, color, true)
         if (leg.stations.size > 2) {
             Row(
-                Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 2.dp),
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }.heightIn(min = 40.dp).padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.width(14.dp), contentAlignment = Alignment.Center) { Box(Modifier.width(3.dp).height(20.dp).background(color)) }
@@ -366,55 +364,3 @@ private fun StopLine(name: String, color: Color, major: Boolean) {
         Label(name, size = if (major) 15.sp else 13.sp, weight = if (major) FontWeight.Bold else FontWeight.Normal, color = if (major) Palette.Text else Palette.TextSoft)
     }
 }
-
-/**
- * Counts down a trip and chimes before each stop to get off at. Tunnels hide GPS, so this goes by the clock, from
- * the moment you start it, and says so.
- */
-@Composable
-private fun TripTracker(trip: Trip, startedAt: Long) {
-    val host = LocalHost.current
-    var now by remember { mutableLongStateOf(nowMillis()) }
-    val played = remember(startedAt) { HashSet<Int>() }
-    LaunchedEffect(startedAt) {
-        while (true) {
-            now = nowMillis()
-            var cursor = 0
-            trip.legs.forEachIndexed { index, leg ->
-                cursor += leg.seconds
-                val elapsed = ((now - startedAt) / 1000).toInt()
-                if (elapsed >= cursor - WARN_SECONDS && played.add(index)) host.play(BoardSound.APPROACH)
-                cursor += trip.transfers.getOrNull(index)?.let { it.seconds + it.waitSeconds } ?: 0
-            }
-            delay(1000)
-        }
-    }
-    val elapsed = ((now - startedAt) / 1000).toInt()
-    var cursor = 0
-    var message = "도착했습니다"
-    for ((index, leg) in trip.legs.withIndex()) {
-        val end = cursor + leg.seconds
-        if (elapsed < end) {
-            val remain = end - elapsed
-            message = "${leg.to.name}에서 내립니다 · 약 ${formatDuration(remain)} 후"
-            break
-        }
-        cursor = end + (trip.transfers.getOrNull(index)?.let { it.seconds + it.waitSeconds } ?: 0)
-        if (elapsed < cursor) {
-            message = "${trip.transfers[index].toLine.name}(으)로 갈아타는 중"
-            break
-        }
-    }
-    Panel {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(Icon.BELL, Palette.Accent, size = 18.dp)
-            Spacer(Modifier.width(8.dp))
-            Label(message, size = 14.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 2)
-        }
-        Spacer(Modifier.height(4.dp))
-        Label("지하에서는 위치를 알 수 없어 시간으로 계산합니다. 내리기 약 1분 전에 소리로 알려 드리며, 앱을 켜 두어야 합니다.", size = 11.sp, color = Palette.TextDim, maxLines = 3)
-    }
-}
-
-private const val WARN_SECONDS = 70
-

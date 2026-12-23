@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,16 +30,23 @@ import dev.omakasekim.ferrite.bus.BusFeed
 import dev.omakasekim.ferrite.bus.BusStop
 import dev.omakasekim.ferrite.core.LatLng
 import dev.omakasekim.ferrite.core.isInKorea
+import dev.omakasekim.ferrite.core.kstOf
+import dev.omakasekim.ferrite.core.nowMillis
+import dev.omakasekim.ferrite.core.two
 import dev.omakasekim.ferrite.live.countdownParts
 import dev.omakasekim.ferrite.platform.LocalHost
 import dev.omakasekim.ferrite.ui.common.AppIcon
+import dev.omakasekim.ferrite.ui.common.GhostButton
 import dev.omakasekim.ferrite.ui.common.Icon
 import dev.omakasekim.ferrite.ui.common.IconButton
 import dev.omakasekim.ferrite.ui.common.Label
 import dev.omakasekim.ferrite.ui.common.NoticeCard
 import dev.omakasekim.ferrite.ui.common.Palette
 import dev.omakasekim.ferrite.ui.common.Panel
+import dev.omakasekim.ferrite.ui.common.REPORT_LIFETIME_MS
 import dev.omakasekim.ferrite.ui.common.SourceTag
+import dev.omakasekim.ferrite.ui.common.busSeconds
+import dev.omakasekim.ferrite.ui.common.problemText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -48,7 +56,9 @@ fun BusScreen(onSettings: () -> Unit, demo: Boolean = false) {
     val services = LocalServices.current
     val host = LocalHost.current
     val settings = services.settings
-    var showDemo by remember { mutableStateOf(demo || settings.demoMode) }
+    var demoAsked by remember(settings.dataKey) { mutableStateOf(demo) }
+    // Follows the setting while this screen is open, and a key ends a demonstration started without one.
+    val showDemo = demoAsked || settings.demoMode
     var here by remember { mutableStateOf<LatLng?>(null) }
     var stops by remember { mutableStateOf<List<BusStop>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -58,9 +68,11 @@ fun BusScreen(onSettings: () -> Unit, demo: Boolean = false) {
     LaunchedEffect(settings.dataKey, showDemo, tick) {
         if (!showDemo && settings.dataKey.isBlank()) return@LaunchedEffect
         problem = null
+        stops = null
+        selected = null
         val point = host.currentLocation() ?: if (showDemo) LatLng(37.5347, 126.9729) else null
         if (point == null) {
-            problem = "위치를 알 수 없어 주변 정류장을 찾지 못했습니다"
+            problem = "위치를 알 수 없어 주변 정류장을 찾지 못했습니다. 위치 권한과 위치 기능이 켜져 있는지 확인해 주세요."
             return@LaunchedEffect
         }
         here = point
@@ -69,11 +81,11 @@ fun BusScreen(onSettings: () -> Unit, demo: Boolean = false) {
             return@LaunchedEffect
         }
         try {
-            stops = if (showDemo) BusFeed.demoStops(point) else BusFeed.nearbyStops(settings.dataKey, point)
+            stops = (if (showDemo) BusFeed.demoStops(point) else BusFeed.nearbyStops(settings.dataKey, point)).distinctBy { it.id }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            problem = e.message ?: "정류장 정보를 받지 못했습니다"
+            problem = problemText(e, "정류장 정보를 받지 못했습니다. 연결을 확인해 주세요.", settings.dataKey)
         }
     }
 
@@ -82,6 +94,10 @@ fun BusScreen(onSettings: () -> Unit, demo: Boolean = false) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label("버스", size = 26.sp, weight = FontWeight.Black, modifier = Modifier.weight(1f))
                 if (showDemo) SourceTag("시연", false)
+                if (demoAsked && !settings.demoMode) {
+                    Spacer(Modifier.width(8.dp))
+                    GhostButton("시연 끄기", { demoAsked = false })
+                }
                 IconButton(Icon.ROTATE, "새로고침", { tick++ })
             }
             Spacer(Modifier.height(6.dp))
@@ -93,7 +109,7 @@ fun BusScreen(onSettings: () -> Unit, demo: Boolean = false) {
                     action = "키 넣기",
                     onAction = onSettings,
                     secondary = "시연 보기",
-                    onSecondary = { showDemo = true },
+                    onSecondary = { demoAsked = true },
                 )
                 problem != null -> NoticeCard("정보를 받지 못했습니다", problem!!, action = "다시 시도", onAction = { tick++ })
                 list == null -> Label("주변 정류장을 찾는 중", size = 14.sp, color = Palette.TextDim, modifier = Modifier.padding(4.dp))
@@ -124,31 +140,48 @@ private fun StopCard(stop: BusStop, open: Boolean, demo: Boolean, onClick: () ->
         if (open) {
             var arrivals by remember(stop) { mutableStateOf<List<BusArrival>?>(null) }
             var problem by remember(stop) { mutableStateOf<String?>(null) }
-            LaunchedEffect(stop) {
+            var reportedAt by remember(stop) { mutableLongStateOf(0L) }
+            var now by remember { mutableLongStateOf(nowMillis()) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    now = nowMillis()
+                    delay(1000)
+                }
+            }
+            LaunchedEffect(stop, demo, settings.dataKey) {
                 while (true) {
                     try {
                         arrivals = if (demo) BusFeed.demoArrivals() else BusFeed.arrivals(settings.dataKey, stop)
+                        reportedAt = nowMillis()
                         problem = null
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        problem = e.message ?: "도착 정보를 받지 못했습니다"
+                        problem = problemText(e, "도착 정보를 받지 못했습니다. 연결을 확인해 주세요.", settings.dataKey)
                     }
                     delay(30_000)
                 }
             }
             Spacer(Modifier.height(8.dp))
             problem?.let { Label(it, size = 13.sp, color = Palette.Moderate, maxLines = 2) }
-            arrivals?.let { list ->
+            if (arrivals == null && problem == null) Label("도착 정보를 받는 중", size = 13.sp, color = Palette.TextDim)
+            // Old arrivals would send someone to a bus that has gone.
+            arrivals?.takeIf { now - reportedAt < REPORT_LIFETIME_MS }?.let { list ->
+                val at = kstOf(reportedAt)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SourceTag(if (demo) "시연" else "실시간", !demo)
+                    Spacer(Modifier.width(6.dp))
+                    Label("${two(at.hour)}:${two(at.minute)}:${two(at.second)} 기준", size = 12.sp, color = Palette.TextDim)
+                }
                 if (list.isEmpty()) Label("곧 올 버스가 없습니다", size = 13.sp, color = Palette.TextDim)
-                list.forEach { arrival -> ArrivalRow(arrival) }
+                list.forEach { arrival -> ArrivalRow(arrival, busSeconds(arrival, reportedAt, now)) }
             }
         }
     }
 }
 
 @Composable
-private fun ArrivalRow(arrival: BusArrival) {
+private fun ArrivalRow(arrival: BusArrival, seconds: Int?) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Label(arrival.route, size = 15.sp, weight = FontWeight.Black, modifier = Modifier.width(70.dp))
         Label(
@@ -157,10 +190,9 @@ private fun ArrivalRow(arrival: BusArrival) {
             color = Palette.TextDim,
             modifier = Modifier.weight(1f),
         )
-        val seconds = arrival.seconds
         if (seconds != null) {
             val (value, unit) = countdownParts(seconds)
-            Label("$value$unit", size = 15.sp, weight = FontWeight.Bold)
+            Label(if (seconds == 0) "곧 도착" else "$value$unit", size = 15.sp, weight = FontWeight.Bold)
         } else {
             Label(arrival.message.ifBlank { "-" }, size = 12.sp, color = Palette.TextDim)
         }

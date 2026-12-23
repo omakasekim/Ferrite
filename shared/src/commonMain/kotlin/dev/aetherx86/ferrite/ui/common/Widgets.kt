@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
@@ -78,7 +84,9 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
             .clip(shape)
             .background(if (selected) accent else Palette.Panel)
             .border(1.dp, if (selected) accent else Palette.Hairline, shape)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.selected = selected }
+            .heightIn(min = 40.dp)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -92,7 +100,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
         modifier
             .clip(RoundedCornerShape(12.dp))
             .background(color)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -112,7 +120,7 @@ fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
         modifier
             .clip(shape)
             .background(Palette.PanelHigh)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -128,7 +136,7 @@ fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
 @Composable
 fun IconButton(icon: Icon, label: String, onClick: () -> Unit, tint: Color = Palette.Text, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(44.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick),
+        modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         AppIcon(icon, tint, size = 22.dp)
@@ -153,7 +161,7 @@ fun SearchField(
         AppIcon(leading, Palette.TextDim, size = 20.dp)
         Spacer(Modifier.width(9.dp))
         Box(Modifier.weight(1f).height(46.dp), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Label(placeholder, size = 15.sp, color = Palette.TextFaint)
+            if (value.isEmpty()) Label(placeholder, size = 15.sp, color = Palette.TextFaint, modifier = Modifier.clearAndSetSemantics {})
             BasicTextField(
                 value = value,
                 onValueChange = onChange,
@@ -162,12 +170,12 @@ fun SearchField(
                 cursorBrush = SolidColor(Palette.Accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSubmit?.invoke() }),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
             )
         }
         if (value.isNotEmpty()) {
             Box(
-                Modifier.size(30.dp).clip(CircleShape).clickable { onChange("") },
+                Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = "지우기" },
                 contentAlignment = Alignment.Center,
             ) {
                 AppIcon(Icon.CLOSE, Palette.TextDim, size = 16.dp)
@@ -180,9 +188,9 @@ fun SearchField(
 @Composable
 fun NoticeCard(title: String, body: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null, secondary: String? = null, onSecondary: (() -> Unit)? = null) {
     Panel(modifier) {
-        Label(title, size = 15.sp, weight = FontWeight.Bold)
+        Label(title, size = 15.sp, weight = FontWeight.Bold, maxLines = 3)
         Spacer(Modifier.height(5.dp))
-        Label(body, size = 13.sp, color = Palette.TextSoft, maxLines = 6)
+        Label(body, size = 13.sp, color = Palette.TextSoft, maxLines = Int.MAX_VALUE)
         if (action != null && onAction != null) {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -45,6 +48,7 @@ import dev.omakasekim.ferrite.core.nowMillis
 import dev.omakasekim.ferrite.core.two
 import dev.omakasekim.ferrite.data.Line
 import dev.omakasekim.ferrite.data.Station
+import dev.omakasekim.ferrite.platform.LocalReduceMotion
 import dev.omakasekim.ferrite.ui.common.Chip
 import dev.omakasekim.ferrite.ui.common.GhostButton
 import dev.omakasekim.ferrite.ui.common.Icon
@@ -53,6 +57,8 @@ import dev.omakasekim.ferrite.ui.common.NoticeCard
 import dev.omakasekim.ferrite.ui.common.Palette
 import dev.omakasekim.ferrite.ui.common.SearchField
 import dev.omakasekim.ferrite.ui.common.SourceTag
+import dev.omakasekim.ferrite.ui.common.problemText
+import dev.omakasekim.ferrite.ui.common.statusLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -68,7 +74,9 @@ fun AirportScreen(onBoard: (Station, Line?) -> Unit, onSettings: () -> Unit, dem
     var query by remember { mutableStateOf("") }
     var flights by remember { mutableStateOf<List<Flight>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
-    var showDemo by remember { mutableStateOf(demo || settings.demoMode) }
+    var demoAsked by remember(settings.dataKey) { mutableStateOf(demo) }
+    val showDemo = demoAsked || settings.demoMode
+    var reportedAt by remember { mutableLongStateOf(0L) }
     var generation by remember { mutableStateOf(0) }
     var clock by remember { mutableLongStateOf(nowMillis()) }
 
@@ -90,13 +98,15 @@ fun AirportScreen(onBoard: (Station, Line?) -> Unit, onSettings: () -> Unit, dem
         if (settings.dataKey.isBlank()) return@LaunchedEffect
         while (true) {
             try {
-                flights = Flights.fetch(settings.dataKey, movement, nowMillis())
+                // The same flight can be listed twice, and a list with two equal keys would stop the app.
+                flights = Flights.fetch(settings.dataKey, movement, nowMillis()).distinctBy { it.number + it.scheduled }
+                reportedAt = nowMillis()
                 problem = null
                 generation++
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                problem = e.message ?: "운항 정보를 받지 못했습니다"
+                problem = problemText(e, "연결을 확인해 주세요.", settings.dataKey) + " 1분마다 다시 시도합니다."
             }
             delay(REFRESH_MS)
         }
@@ -125,7 +135,7 @@ fun AirportScreen(onBoard: (Station, Line?) -> Unit, onSettings: () -> Unit, dem
                 Spacer(Modifier.weight(1f))
                 listOf("전체", "T1", "탑승동", "T2").forEach { t ->
                     Box(
-                        Modifier.clip(RoundedCornerShape(8.dp)).background(if (terminal == t) Palette.PanelHigh else Color.Transparent).clickable { terminal = t }.padding(horizontal = 7.dp, vertical = 7.dp),
+                        Modifier.clip(RoundedCornerShape(8.dp)).background(if (terminal == t) Palette.PanelHigh else Color.Transparent).selectable(terminal == t, role = Role.Tab) { terminal = t }.heightIn(min = 40.dp).padding(horizontal = 7.dp, vertical = 10.dp),
                     ) {
                         Label(t, size = 12.sp, weight = FontWeight.Bold, color = if (terminal == t) Palette.Text else Palette.TextDim)
                     }
@@ -142,7 +152,7 @@ fun AirportScreen(onBoard: (Station, Line?) -> Unit, onSettings: () -> Unit, dem
                     action = "키 넣기",
                     onAction = onSettings,
                     secondary = "시연 보기",
-                    onSecondary = { showDemo = true },
+                    onSecondary = { demoAsked = true },
                 )
                 problem != null -> NoticeCard("운항 정보를 받지 못했습니다", problem!!, action = "설정 확인", onAction = onSettings)
                 list == null -> Label("불러오는 중", size = 14.sp, color = Palette.TextDim, modifier = Modifier.padding(8.dp))
@@ -151,7 +161,14 @@ fun AirportScreen(onBoard: (Station, Line?) -> Unit, onSettings: () -> Unit, dem
                         (terminal == "전체" || f.terminal == terminal) &&
                             (query.isBlank() || listOf(f.number, f.place, f.airline, f.placeCode).any { it.contains(query.trim(), ignoreCase = true) })
                     }
-                    HeaderRow(movement, wide, compact, showDemo)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        SourceTag(if (showDemo) "시연" else "실시간", !showDemo)
+                        Spacer(Modifier.width(6.dp))
+                        val at = kstOf(reportedAt)
+                        Label(if (showDemo) "가상의 항공편입니다" else "${two(at.hour)}:${two(at.minute)} 기준", size = 12.sp, color = Palette.TextDim, modifier = Modifier.weight(1f))
+                        if (demoAsked && !settings.demoMode) GhostButton("시연 끄기", { demoAsked = false })
+                    }
+                    HeaderRow(movement, wide, compact)
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Hairline))
                     LazyColumn(Modifier.weight(1f)) {
                         itemsIndexed(filtered, key = { _, f -> f.number + f.scheduled }) { index, flight ->
@@ -175,15 +192,11 @@ fun AirportScreen(onBoard: (Station, Line?) -> Unit, onSettings: () -> Unit, dem
 }
 
 @Composable
-private fun HeaderRow(movement: Movement, wide: Boolean, compact: Boolean, demo: Boolean) {
+private fun HeaderRow(movement: Movement, wide: Boolean, compact: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Heading("시각", Modifier.width(columnWidth(64f)))
         if (!compact) Heading("편명", Modifier.width(columnWidth(if (wide) 96f else 74f)))
         Heading(movement.placeLabel, Modifier.weight(1f))
-        if (demo) {
-            SourceTag("시연", false)
-            Spacer(Modifier.width(8.dp))
-        }
         if (wide) {
             Heading(if (movement == Movement.DEPARTURE) "체크인" else "수하물", Modifier.width(columnWidth(92f)))
             Heading(if (movement == Movement.DEPARTURE) "탑승구" else "출구", Modifier.width(columnWidth(60f)))
@@ -209,7 +222,9 @@ private fun Heading(text: String, modifier: Modifier, align: TextAlign = TextAli
 @Composable
 private fun FlightRow(flight: Flight, wide: Boolean, compact: Boolean, index: Int, generation: Int) {
     val flip = remember { Animatable(0f) }
+    val still = LocalReduceMotion.current
     LaunchedEffect(generation) {
+        if (still) return@LaunchedEffect
         delay(index * 45L)
         flip.snapTo(-82f)
         flip.animateTo(0f, tween(420, easing = FastOutSlowInEasing))
@@ -241,7 +256,7 @@ private fun FlightRow(flight: Flight, wide: Boolean, compact: Boolean, index: In
                 Label(shown.ifBlank { "-" }, size = 14.sp, weight = FontWeight.Bold, mono = true, modifier = Modifier.width(columnWidth(46f)))
             }
             if (!compact) Label(flight.terminal, size = 11.sp, weight = FontWeight.Bold, color = Palette.TextDim, modifier = Modifier.width(columnWidth(50f)), align = TextAlign.Center)
-            StatusText(flight.status, Modifier.width(columnWidth(62f)))
+            StatusText(statusLabel(flight), Modifier.width(columnWidth(62f)))
         }
         if (expanded) {
             Spacer(Modifier.height(8.dp))
@@ -261,11 +276,11 @@ private fun FlightRow(flight: Flight, wide: Boolean, compact: Boolean, index: In
 private fun StatusText(status: String, modifier: Modifier) {
     val color = when {
         "결항" in status || "회항" in status -> Palette.Crowded
-        "지연" in status -> Palette.Moderate
+        "지연" in status || "변경" in status -> Palette.Moderate
         "탑승" in status || "도착" in status || "착륙" in status || "출발" in status -> Palette.Roomy
         else -> Palette.TextDim
     }
-    Label(status.ifBlank { "정시" }, size = 12.sp, weight = FontWeight.Bold, color = color, modifier = modifier, align = TextAlign.End)
+    Label(status, size = 12.sp, weight = FontWeight.Bold, color = color, modifier = modifier, align = TextAlign.End)
 }
 
 private fun formatTime(hhmm: String): String = if (hhmm.length >= 4) hhmm.substring(0, 2) + ":" + hhmm.substring(2, 4) else hhmm

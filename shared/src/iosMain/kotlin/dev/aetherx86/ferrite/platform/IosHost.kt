@@ -3,9 +3,11 @@ package dev.omakasekim.ferrite.platform
 import dev.omakasekim.ferrite.audio.BoardSound
 import dev.omakasekim.ferrite.audio.SoundSynth
 import dev.omakasekim.ferrite.core.LatLng
+import kotlin.coroutines.resume
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -13,6 +15,8 @@ import platform.AVFAudio.AVAudioPlayer
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryAmbient
 import platform.AVFAudio.setActive
+import platform.AudioToolbox.AudioServicesPlaySystemSound
+import platform.AudioToolbox.kSystemSoundID_Vibrate
 import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationManager
 import platform.CoreLocation.CLLocationManagerDelegateProtocol
@@ -21,16 +25,16 @@ import platform.CoreLocation.kCLAuthorizationStatusAuthorizedWhenInUse
 import platform.CoreLocation.kCLAuthorizationStatusDenied
 import platform.CoreLocation.kCLAuthorizationStatusNotDetermined
 import platform.CoreLocation.kCLAuthorizationStatusRestricted
-import kotlinx.cinterop.useContents
 import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.create
+import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
+import platform.UIKit.UIAccessibilityIsVoiceOverRunning
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.darwin.NSObject
-import kotlin.coroutines.resume
 
 class IosHost : Host {
     override val store: KeyValueStore = object : KeyValueStore {
@@ -60,6 +64,15 @@ class IosHost : Host {
         p.currentTime = 0.0
         p.play()
     }
+
+    override fun alert() {
+        play(BoardSound.APPROACH)
+        AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+    }
+
+    override fun reduceMotion(): Boolean = UIAccessibilityIsReduceMotionEnabled()
+
+    override fun screenReaderOn(): Boolean = UIAccessibilityIsVoiceOverRunning()
 
     override fun stopSounds() {
         players.values.forEach { it.stop() }

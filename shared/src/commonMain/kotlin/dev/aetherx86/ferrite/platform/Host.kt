@@ -27,6 +27,15 @@ interface Host {
 
     /** Where the device is, asking permission if needed. Null if unknown or refused. */
     suspend fun currentLocation(): LatLng?
+
+    /** The system asks for less movement on screen. */
+    fun reduceMotion(): Boolean = false
+
+    /** Someone is finding their way around the screen by touch and speech. */
+    fun screenReaderOn(): Boolean = false
+
+    /** Gets attention for something asked for, such as a stop to get off at. Vibrates where it can, even when silent. */
+    fun alert() = play(BoardSound.APPROACH)
     fun share(text: String)
     fun openUrl(url: String)
 }
@@ -35,6 +44,9 @@ interface KeyValueStore {
     fun getString(key: String): String?
     fun putString(key: String, value: String?)
 }
+
+/** True when the system asks for less movement. */
+val LocalReduceMotion = staticCompositionLocalOf { false }
 
 val LocalHost = staticCompositionLocalOf<Host> { error("No host") }
 

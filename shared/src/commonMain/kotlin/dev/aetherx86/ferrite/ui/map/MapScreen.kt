@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -42,6 +43,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -70,11 +74,11 @@ import dev.omakasekim.ferrite.ui.common.consumeTaps
 import dev.omakasekim.ferrite.ui.common.textStyle
 import dev.omakasekim.ferrite.ui.common.visibleOnDark
 import dev.omakasekim.ferrite.ui.home.StationRow
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.hypot
-import kotlin.math.max
 
 private const val COUNTRY = "country"
 private const val AROUND = "around"
@@ -120,7 +124,8 @@ fun MapScreen(
             ) {
                 if (region != AROUND) {
                     Box(
-                        Modifier.size(38.dp).clip(CircleShape).background(Palette.Panel).border(1.dp, Palette.Hairline, CircleShape).clickable { searching = !searching },
+                        Modifier.size(44.dp).clip(CircleShape).background(Palette.Panel).border(1.dp, Palette.Hairline, CircleShape).clickable(role = Role.Button) { searching = !searching }
+                            .semantics { contentDescription = if (searching) "검색 닫기" else "역 검색" },
                         contentAlignment = Alignment.Center,
                     ) {
                         AppIcon(if (searching) Icon.CLOSE else Icon.SEARCH, Palette.Text, size = 18.dp)
@@ -164,9 +169,10 @@ fun MapScreen(
                         val on = focusLine?.id == line.id
                         Box(
                             Modifier.clip(CircleShape).then(if (on) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
-                                .clickable { focusLine = if (on) null else line },
+                                .selectable(on, role = Role.Button) { focusLine = if (on) null else line }
+                                .semantics { contentDescription = line.name },
                         ) {
-                            LineMark(line, 28.dp)
+                            LineMark(line, 36.dp)
                         }
                     }
                 }
@@ -269,7 +275,7 @@ private fun SchematicMap(
     }
 
     Canvas(
-        Modifier.fillMaxSize().background(Palette.Ink).mapGestures(camera) { at ->
+        Modifier.fillMaxSize().background(Palette.Ink).semantics { contentDescription = "노선도. 역은 검색으로 고를 수 있습니다" }.mapGestures(camera) { at ->
             val hit = loaded.stations.minByOrNull { hypot(camera.x(it.x) - at.x, camera.y(it.y) - at.y) }
             if (hit != null && hypot(camera.x(hit.x) - at.x, camera.y(hit.y) - at.y) <= minTapPx) onSelect(hit.station)
         },
@@ -447,7 +453,7 @@ private fun CountryMap(selected: Station?, focus: Station?, onFocused: () -> Uni
             }
         }
         Box(
-            Modifier.align(Alignment.BottomEnd).padding(14.dp).size(46.dp).clip(CircleShape).background(Palette.PanelHigh).border(1.dp, Palette.Hairline, CircleShape).clickable {
+            Modifier.align(Alignment.BottomEnd).padding(14.dp).size(46.dp).clip(CircleShape).background(Palette.PanelHigh).border(1.dp, Palette.Hairline, CircleShape).semantics { contentDescription = "내 위치로 가기" }.clickable(role = Role.Button) {
                 scope.launch {
                     host.currentLocation()?.let { point ->
                         here = point

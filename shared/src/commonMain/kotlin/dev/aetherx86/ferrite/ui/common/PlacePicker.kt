@@ -44,7 +44,7 @@ fun PlacePicker(allowHere: Boolean, modifier: Modifier = Modifier, onPick: (Stri
         problem = null
         scope.launch {
             try {
-                places = PlaceSearch.search(query)
+                places = PlaceSearch.search(query).distinctBy { it.name to it.position.lat }
                 if (places.isEmpty()) problem = "찾는 장소가 없습니다"
             } catch (e: CancellationException) {
                 throw e
@@ -62,7 +62,10 @@ fun PlacePicker(allowHere: Boolean, modifier: Modifier = Modifier, onPick: (Stri
             if (allowHere) {
                 item {
                     Row0(Icon.TARGET, "내 위치", "지금 있는 곳") {
-                        scope.launch { host.currentLocation()?.let { onPick("내 위치", it) } }
+                        scope.launch {
+                            val at = host.currentLocation()
+                            if (at != null) onPick("내 위치", at) else problem = "위치를 알 수 없습니다. 위치 권한과 위치 기능이 켜져 있는지 확인해 주세요."
+                        }
                     }
                 }
             }

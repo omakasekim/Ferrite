@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -115,14 +115,14 @@ fun HomeScreen(onStation: (Station, Line?) -> Unit, onSettings: () -> Unit) {
                 if (nearby.isEmpty()) {
                     item {
                         Panel {
-                            Label(if (here != null) "주변에 등록된 역이 없습니다. 해외라면 길찾기의 세계 탭에서 대중교통을 찾을 수 있습니다." else if (located) "위치를 알 수 없습니다" else "내 주변 역과 다음 열차를 볼 수 있습니다", size = 14.sp, color = Palette.TextSoft, maxLines = 2)
+                            Label(if (here != null) "주변에 등록된 역이 없습니다. 해외라면 길찾기의 세계 탭에서 대중교통을 찾을 수 있습니다." else if (located) "위치를 알 수 없습니다. 위치 권한과 위치 기능이 켜져 있는지 확인하거나, 위에서 역을 검색해 주세요." else "내 주변 역과 다음 열차를 볼 수 있습니다", size = 14.sp, color = Palette.TextSoft, maxLines = Int.MAX_VALUE)
                             Spacer(Modifier.height(10.dp))
                             GhostButton(if (locating) "찾는 중" else "내 위치 찾기", { locate() }, icon = Icon.TARGET, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 } else {
                     items(nearby, key = { "near" + it.first.id }) { (station, meters) ->
-                        ArrivalCard(station, "도보 ${(meters / 72).toInt().coerceAtLeast(1)}분 · ${meters.toInt()}m", onStation)
+                        ArrivalCard(station, "직선 ${meters.toInt()}m", onStation)
                         Spacer(Modifier.height(8.dp))
                     }
                 }

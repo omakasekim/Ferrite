@@ -29,6 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -177,7 +182,7 @@ fun DriveScreen(fromStation: Station? = null, toStation: Station? = null, fromSp
                         Label(step.text, size = 14.sp, weight = FontWeight.Medium, maxLines = 2, modifier = Modifier.padding(vertical = 6.dp))
                     }
                     item {
-                        Label("실시간 교통 미반영 · 요금과 배터리는 참고용 추정치", size = 10.sp, color = Palette.TextFaint, modifier = Modifier.padding(vertical = 8.dp))
+                        Label("실시간 교통 미반영 · 시간, 요금, 배터리는 참고용 추정치", size = 12.sp, color = Palette.TextSoft, maxLines = 3, modifier = Modifier.padding(vertical = 8.dp))
                     }
                 }
             }
@@ -212,7 +217,7 @@ private fun Summary(current: DriveRoute, vehicle: Vehicle, plan: BatteryPlan, ch
             Label("분", size = 15.sp, weight = FontWeight.Bold, color = Palette.Accent)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Label("${(route.meters / 100).toInt() / 10.0}km · ${two(arrive.hour)}:${two(arrive.minute)} 도착", size = 14.sp, weight = FontWeight.Bold)
+                Label("${(route.meters / 100).toInt() / 10.0}km · ${two(arrive.hour)}:${two(arrive.minute)} 도착 추정", size = 14.sp, weight = FontWeight.Bold)
                 val notes = buildList {
                     if (current.hasToll) add(if (vehicle == Vehicle.LIGHT) "통행료 구간, 경차 50% 할인 대상" else "통행료 구간 포함")
                     if (current.hasHighway) add("고속도로 포함")
@@ -232,9 +237,9 @@ private fun Summary(current: DriveRoute, vehicle: Vehicle, plan: BatteryPlan, ch
             val text = when {
                 charger != null -> "${charger.name.ifEmpty { "충전소" }} 경유 · 도착 전에 충전이 필요합니다"
                 after < 0 -> "배터리가 부족한데 경로 근처에서 충전소를 찾지 못했습니다"
-                else -> "도착 시 배터리 약 $after%"
+                else -> "도착 시 배터리 약 $after% (64kWh, 평균 전비 기준 추정. 추위, 난방, 속도에 따라 크게 줄 수 있습니다)"
             }
-            Label(text, size = 12.sp, weight = FontWeight.Bold, color = if (charger != null || after < RESERVE_PERCENT) Palette.Moderate else Palette.Roomy, maxLines = 2)
+            Label(text, size = 12.sp, weight = FontWeight.Bold, color = if (charger != null || after < RESERVE_PERCENT) Palette.Moderate else Palette.Roomy, maxLines = 4)
         }
     }
 }
@@ -257,15 +262,15 @@ private fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: (
         Modifier.clip(RoundedCornerShape(50)).background(Palette.Panel).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepButton("-", onMinus)
+        StepButton("-", "$label 줄이기", onMinus)
         Label("$label $value", size = 12.sp, weight = FontWeight.Bold)
-        StepButton("+", onPlus)
+        StepButton("+", "$label 늘리기", onPlus)
     }
 }
 
 @Composable
-internal fun StepButton(text: String, onClick: () -> Unit) {
-    Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+internal fun StepButton(text: String, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).clearAndSetSemantics { contentDescription = label; role = Role.Button; onClick(null) { onClick(); true } }, contentAlignment = Alignment.Center) {
         Label(text, size = 16.sp, weight = FontWeight.Bold, color = Palette.Accent)
     }
 }
