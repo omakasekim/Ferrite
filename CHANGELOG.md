@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.2] - 2027-01-02
+
+- Taxi fares at night were up to 100 won too low. They are now rounded to the nearest 100 won, as the published fares are: the base fare is 5,800 won from 22:00 and from 02:00, and 6,700 won from 23:00 to 02:00.
+- Map tiles with fields this version does not know are read correctly. Everything after such a field was misread before.
+- A damaged map tile can no longer keep the app busy for a long time.
+
 ## [0.5.1] - 2026-12-24
 
 - The digits of the countdown are no longer cut off at the bottom.
