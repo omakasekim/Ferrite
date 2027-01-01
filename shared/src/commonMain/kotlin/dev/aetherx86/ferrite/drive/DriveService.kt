@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import kotlin.math.roundToInt
 
 enum class Vehicle(val label: String) {
     CAR("승용차"), LIGHT("경차"), EV("전기차"), TRUCK("트럭"), MOTORBIKE("이륜차"), BICYCLE("자전거"),
@@ -185,7 +186,8 @@ object TaxiFare {
             22, 2, 3 -> 1.2
             else -> 1.0
         }
-        return ((day * rate / 100).toInt()) * 100
+        // To the nearest 100 won, as the published night fares are: 4,800 becomes 5,800 and 6,700.
+        return (day * rate / 100).roundToInt() * 100
     }
 }
 

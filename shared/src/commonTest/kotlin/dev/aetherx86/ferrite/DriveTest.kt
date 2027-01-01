@@ -25,6 +25,9 @@ class DriveTest {
         assertTrue(day in 11_000..11_400, "$day")
         assertTrue(TaxiFare.estimate(10_000.0, 23) > TaxiFare.estimate(10_000.0, 22))
         assertTrue(TaxiFare.estimate(10_000.0, 22) > day)
+        // The published base fares at night.
+        for (hour in listOf(22, 2, 3)) assertEquals(5800, TaxiFare.estimate(1000.0, hour), "at $hour")
+        for (hour in listOf(23, 0, 1)) assertEquals(6700, TaxiFare.estimate(1000.0, hour), "at $hour")
     }
 
     @Test
