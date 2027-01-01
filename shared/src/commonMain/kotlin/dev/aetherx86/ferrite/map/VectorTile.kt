@@ -105,8 +105,8 @@ object VectorTileReader {
             val id = command and 7
             val count = command ushr 3
             when (id) {
-                1, 2 -> repeat(count) {
-                    if (i + 1 >= commands.size) return@repeat
+                // Never more than the coordinates that are there, since a damaged tile can ask for millions.
+                1, 2 -> repeat(minOf(count, (commands.size - i) / 2)) {
                     if (id == 1 && current.isNotEmpty()) {
                         parts += current.toIntArray()
                         current = ArrayList()
@@ -143,26 +143,35 @@ object VectorTileReader {
             return result
         }
 
+        /** Moves past the next [length] bytes and returns where they began. Never goes back, nor past the end. */
+        private fun advance(length: Long): Int {
+            val start = at
+            at = if (length < 0 || length > end - at) end else at + length.toInt()
+            return start
+        }
+
         fun nested(): Reader {
-            val length = varint().toInt()
-            val reader = Reader(bytes, at, minOf(at + length, end))
-            at = minOf(at + length, end)
-            return reader
+            val length = varint()
+            val start = advance(length)
+            return Reader(bytes, start, at)
         }
 
         fun string(): String {
-            val length = varint().toInt()
-            val text = bytes.decodeToString(at, minOf(at + length, end))
-            at = minOf(at + length, end)
-            return text
+            val length = varint()
+            val start = advance(length)
+            return bytes.decodeToString(start, at)
         }
 
         fun skip(wire: Int) {
             when (wire) {
                 0 -> varint()
-                1 -> at += 8
-                2 -> at += varint().toInt()
-                5 -> at += 4
+                1 -> advance(8)
+                2 -> {
+                    // Read first, because it moves past the length itself.
+                    val length = varint()
+                    advance(length)
+                }
+                5 -> advance(4)
             }
         }
     }
